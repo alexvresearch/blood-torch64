@@ -58,6 +58,10 @@ priv enum Op {
     SvdS { a: u64, u: u64, vt: u64 },
     /// Reduced SVD factor `Vh`.
     SvdVt { a: u64, u: u64, s: u64 },
+    /// Symmetric eigendecomposition eigenvalues.
+    EighW { a: u64, v: u64 },
+    /// Symmetric eigendecomposition eigenvectors, as columns.
+    EighV { a: u64, w: u64 },
     /// Packed LU from partial pivoting.
     Lu { a: u64 },
     /// Solution of a packed LU system.
@@ -343,6 +347,8 @@ priv fn pull(g: Graph, i: u64, d: [f64], mut flow: Vec<Vec<f64>>) needs { blas.B
         .SvdU { a, s, vt } => if g.nodes[a].needs { give(g, mut flow, a, svd_slope(g.nodes[a].dims, g.nodes[i].data, g.nodes[s].data, g.nodes[vt].data, d, [], [], 0)?) },
         .SvdS { a, u, vt } => if g.nodes[a].needs { give(g, mut flow, a, svd_slope(g.nodes[a].dims, g.nodes[u].data, g.nodes[i].data, g.nodes[vt].data, [], d, [], 1)?) },
         .SvdVt { a, u, s } => if g.nodes[a].needs { give(g, mut flow, a, svd_slope(g.nodes[a].dims, g.nodes[u].data, g.nodes[s].data, g.nodes[i].data, [], [], d, 2)?) },
+        .EighW { a, v } => if g.nodes[a].needs { give(g, mut flow, a, eigh_slope(g.nodes[i].data, g.nodes[v].data, d, [], true)?) },
+        .EighV { a, w } => if g.nodes[a].needs { give(g, mut flow, a, eigh_slope(g.nodes[w].data, g.nodes[i].data, [], d, false)?) },
         .Lu { a } => if g.nodes[a].needs { give(g, mut flow, a, lu_slope(g.nodes[a].data, g.nodes[a].dims, d)?) },
         .LuSolve { b, lu, pivots } => {
             let (db, dlu) = lu_solve_slope(g.nodes[lu].data, g.nodes[b].data, g.nodes[b].dims, pivots, d)?

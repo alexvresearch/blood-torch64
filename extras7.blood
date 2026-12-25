@@ -1,0 +1,67 @@
+// Made by scripts/double.py from blood-torch/extras7.blood; change that file instead.
+/// Symmetric eigendecomposition and its gradient.
+namespace torch64
+
+/// `linalg.eigvalsh`: eigenvalues of a symmetric matrix, ascending.
+pub fn Graph.eigvalsh(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    let (w, _) = g.eigh(x)?
+    w
+}
+
+/// `linalg.eigh`: eigenvalues and column eigenvectors of a symmetric matrix. Only the lower triangle is read.
+pub fn Graph.eigh(mut g: Graph, x: Tensor) -> (Tensor, Tensor) fails { Error } {
+    let dims = g.shape(x)?.to_vec()
+    if dims.len() > 2 {
+        let flat = g.reshape(x, [count(dims[0..dims.len() - 2]).to_i64(), dims[dims.len() - 2].to_i64(), dims[dims.len() - 1].to_i64()])?
+        let parts = g.unbind(flat, 0)?
+        let ws: Vec<Tensor> = []
+        let vs: Vec<Tensor> = []
+        for part in parts { let (w, v) = g.eigh(part)?; ws.push(w); vs.push(v) }
+        let w = g.stack(ws, 0)?
+        let v = g.stack(vs, 0)?
+        let wd: Vec<i64> = [n.to_i64() for n in dims[0..dims.len() - 2]]
+        let vd = wd.clone()
+        let ws_shape = g.shape(w)?.to_vec()
+        let vs_shape = g.shape(v)?.to_vec()
+        for i in 1..ws_shape.len() { wd.push(ws_shape[i].to_i64()) }
+        for i in 1..vs_shape.len() { vd.push(vs_shape[i].to_i64()) }
+        return (g.reshape(w, wd)?, g.reshape(v, vd)?)
+    }
+    if dims.len() != 2 || dims[0] != dims[1] { fail Error.BadArgument { name: "x" } }
+    let n = dims[0]
+    let vals = g.values(x)?
+    let sym: Vec<f64> = []
+    for i in 0..n { for j in 0..n { sym.push(wide(vals[if j <= i { i * n + j } else { j * n + i }])) } }
+    let wide_a = try { arr.from_vec<f64>(sym, [n, n])? } catch { _ => fail Error.BadArgument { name: "x" } }
+    let (w_arr, v_arr) = try { arr.eigh(wide_a)? } catch { _ => fail Error.BadArgument { name: "x" } }
+    let w_data: Vec<f64> = [real(v) for v in w_arr.values()]
+    let v_data: Vec<f64> = [real(v) for v in v_arr.values()]
+    let a = at(g, x)?
+    let needs = g.nodes[a].needs
+    let w = put(mut g, move w_data, [n], .EighW { a, v: 0 }, needs)
+    let v = put(mut g, move v_data, [n, n], .EighV { a, w: w.id }, needs)
+    if needs && g.grad_enabled { g.nodes[w.id].op = .EighW { a, v: v.id } }
+    (w, v)
+}
+
+/// Gradient of a symmetric matrix from eigenvalue or eigenvector gradients.
+priv fn eigh_slope(w: [f64], v: [f64], dw: [f64], dv: [f64], which_w: bool) -> Vec<f64> fails { Error } {
+    let n = w.len()
+    let ww = wide_all(w)
+    let vw = wide_all(v)
+    let gw = if which_w { wide_all(dw) } else { zeros64(n) }
+    let gv = if which_w { zeros64(v.len()) } else { wide_all(dv) }
+    let vt_dv = mm(mt(vw, n, n), gv, n, n, n)
+    let mid = zeros64(n * n)
+    for i in 0..n { for j in 0..n {
+        if i == j { mid[i * n + j] = gw[i] }
+        else {
+            let den = ww[j] - ww[i]
+            if den.abs() > 1e-12 { mid[i * n + j] = vt_dv[i * n + j] / den }
+        }
+    } }
+    let sym = zeros64(n * n)
+    for i in 0..n { for j in 0..n { sym[i * n + j] = 0.5 * (mid[i * n + j] + mid[j * n + i]) } }
+    let left = mm(vw, sym, n, n, n)
+    real_all(mm(left, mt(vw, n, n), n, n, n))
+}
