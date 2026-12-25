@@ -48,6 +48,22 @@ priv enum Op {
     AvgPool { a: u64, at: Vec<u64>, per: Vec<f64> },
     Inverse { a: u64, n: u64 },
     Cholesky { a: u64, n: u64 },
+    /// Reduced QR factor `Q`. `r` is the matching `R`.
+    QrQ { a: u64, r: u64 },
+    /// Reduced QR factor `R`. `q` is the matching `Q`.
+    QrR { a: u64, q: u64 },
+    /// Reduced SVD factor `U`.
+    SvdU { a: u64, s: u64, vt: u64 },
+    /// Reduced SVD singular values.
+    SvdS { a: u64, u: u64, vt: u64 },
+    /// Reduced SVD factor `Vh`.
+    SvdVt { a: u64, u: u64, s: u64 },
+    /// Packed LU from partial pivoting.
+    Lu { a: u64 },
+    /// Solution of a packed LU system.
+    LuSolve { b: u64, lu: u64, pivots: Vec<u64> },
+    /// Solution of a triangular system.
+    TriSolve { b: u64, a: u64, upper: bool },
     /// Every output is moved by a block of the input, with these slopes.
     Weighted { a: u64, slope: Vec<f64> },
 }
@@ -322,6 +338,22 @@ priv fn pull(g: Graph, i: u64, d: [f64], mut flow: Vec<Vec<f64>>) needs { blas.B
         }
         .Inverse { a, n } => give(g, mut flow, a, inverse_slope(z, d, n)),
         .Cholesky { a, n } => give(g, mut flow, a, cholesky_slope(z, d, n)),
+        .QrQ { a, r } => if g.nodes[a].needs { give(g, mut flow, a, qr_slope(g.nodes[a].data, g.nodes[a].dims, g.nodes[i].data, g.nodes[r].data, d, [], true)?) },
+        .QrR { a, q } => if g.nodes[a].needs { give(g, mut flow, a, qr_slope(g.nodes[a].data, g.nodes[a].dims, g.nodes[q].data, g.nodes[i].data, [], d, false)?) },
+        .SvdU { a, s, vt } => if g.nodes[a].needs { give(g, mut flow, a, svd_slope(g.nodes[a].dims, g.nodes[i].data, g.nodes[s].data, g.nodes[vt].data, d, [], [], 0)?) },
+        .SvdS { a, u, vt } => if g.nodes[a].needs { give(g, mut flow, a, svd_slope(g.nodes[a].dims, g.nodes[u].data, g.nodes[i].data, g.nodes[vt].data, [], d, [], 1)?) },
+        .SvdVt { a, u, s } => if g.nodes[a].needs { give(g, mut flow, a, svd_slope(g.nodes[a].dims, g.nodes[u].data, g.nodes[s].data, g.nodes[i].data, [], [], d, 2)?) },
+        .Lu { a } => if g.nodes[a].needs { give(g, mut flow, a, lu_slope(g.nodes[a].data, g.nodes[a].dims, d)?) },
+        .LuSolve { b, lu, pivots } => {
+            let (db, dlu) = lu_solve_slope(g.nodes[lu].data, g.nodes[b].data, g.nodes[b].dims, pivots, d)?
+            if g.nodes[b].needs { give(g, mut flow, b, move db) }
+            if g.nodes[lu].needs { give(g, mut flow, lu, move dlu) }
+        },
+        .TriSolve { b, a, upper } => {
+            let (db, da) = tri_solve_slope(g.nodes[a].data, g.nodes[b].data, g.nodes[b].dims, g.nodes[i].data, d, upper)?
+            if g.nodes[b].needs { give(g, mut flow, b, move db) }
+            if g.nodes[a].needs { give(g, mut flow, a, move da) }
+        },
         .Weighted { a, slope } => { let each = slope.len() / d.len(); give(g, mut flow, a, [slope[k] * d[k / each] for k in 0..slope.len()]) }
         .AvgPool { a, at, per } => {
             let n = at.len() / d.len()

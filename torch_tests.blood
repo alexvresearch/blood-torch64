@@ -479,7 +479,14 @@ test "sparse adam, lu solve, special math, scatter, layers and predicates" {
         assert g.shape(ly)? == [2, 3] && g.shape(ll.weight)? == [3, 2]
         let x4 = g.reshape(g.linspace(0.0, 1.0, 16), [1, 1, 4, 4])?
         assert g.shape(CrossMapLRN { size: 3 }.forward(mut g, x4)?)? == [1, 1, 4, 4]
-        assert g.shape(FractionalMaxPool { output_h: 2, output_w: 2 }.forward(mut g, x4)?)? == [1, 1, 2, 2]
+        let frac = FractionalMaxPool { output_h: 2, output_w: 2 }.forward(mut g, x4)?
+        assert g.shape(frac)? == [1, 1, 2, 2]
+        let seen = g.values(x4)?.to_vec()
+        let got = g.values(frac)?.to_vec()
+        for v in got { assert seen.contains(v) }
+        assert got.contains(1.0)
+        let vol = g.reshape(g.linspace(0.0, 1.0, 64), [1, 1, 4, 4, 4])?
+        assert g.shape(g.fractional_max_pool(vol, [2, 2, 2])?)? == [1, 1, 2, 2, 2]
         let opt = SparseAdam.new(g, [w], 0.1)?
         g.backward_from(w, [1.0, 0.0])?
         opt.step(mut g)?
@@ -519,7 +526,18 @@ test "aliases, nextafter, channel dropout, fractional pool and sort" {
         let nxt = g.nextafter(one, g.tensor([2.0], [1])?)?
         assert g.values(nxt)?[0] > 1.0
         let img = g.reshape(g.linspace(0.0, 1.0, 16), [1, 1, 4, 4])?
-        assert g.shape(g.fractional_max_pool2d(img, [2], [2, 2])?)? == [1, 1, 2, 2]
+        let pooled = g.fractional_max_pool2d(img, [2], [2, 2])?
+        assert g.shape(pooled)? == [1, 1, 2, 2]
+        assert g.values(pooled)?.to_vec().contains(1.0)
+        let leaf = g.tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0], [1, 1, 4, 4], true)?
+        let loss = g.sum(g.fractional_max_pool(leaf, [2, 2])?)?
+        g.backward(loss)?
+        let grad_opt = g.grad(leaf)?
+        assert grad_opt is .Some(_)
+        let .Some(grad) = grad_opt else { return }
+        let total = 0.0
+        for v in grad { total = total + wide(v) }
+        assert near(total, 4.0, 1e-5)
         assert g.shape(FractionalMaxPool2d { kernel: [2], output_size: [2, 2] }.forward(mut g, img)?)? == [1, 1, 2, 2]
         g.training = false
         assert g.values(g.dropout2d(img, 0.5)?)?.to_vec() == g.values(img)?.to_vec()
@@ -528,5 +546,76 @@ test "aliases, nextafter, channel dropout, fractional pool and sort" {
         let cube = g.reshape(g.arange(0.0, 8.0), [2, 2, 2])?
         assert g.values(g.permute(cube, [2, 0, 1])?)?.to_vec() == [0.0, 2.0, 4.0, 6.0, 1.0, 3.0, 5.0, 7.0]
         assert g.values(Flatten {}.forward(mut g, x)?)?.len() == 4
+    }
+}
+
+fn factor_loss(kind: u64, data: [f64]) -> f64 fails { Error, blas.Error } {
+    provide { blas.Ref } {
+        let g = Graph.new(1)
+        let a = g.tensor(data, [2, 2], true)?
+        if kind == 0 {
+            let (q, r) = g.qr(a)?
+            return g.item(g.add(g.sum(q)?, g.sum(r)?)?)?
+        }
+        if kind == 1 {
+            let (u, s, vt) = g.svd(a)?
+            let us = g.add(g.sum(u)?, g.sum(s)?)?
+            return g.item(g.add(us, g.sum(vt)?)?)?
+        }
+        let (lu, piv) = g.lu(a)?
+        let b = g.tensor([1.0, 2.0], [2], true)?
+        return g.item(g.sum(g.lu_solve(b, lu, piv)?)?)?
+    }
+    0.0
+}
+
+test "qr, svd, lu solve and triangular solve carry gradients" {
+    provide { blas.Ref } {
+        let base: Vec<f64> = [4.0, 1.0, 1.0, 3.0]
+        let eps = 0.001
+        for kind in 0u64..3 {
+            let g = Graph.new(1)
+            let a = g.tensor(base, [2, 2], true)?
+            let loss = if kind == 0 {
+                let (q, r) = g.qr(a)?
+                g.add(g.sum(q)?, g.sum(r)?)?
+            } else if kind == 1 {
+                let (u, s, vt) = g.svd(a)?
+                g.add(g.add(g.sum(u)?, g.sum(s)?)?, g.sum(vt)?)?
+            } else {
+                let (lu, piv) = g.lu(a)?
+                let b = g.tensor([1.0, 2.0], [2], true)?
+                g.sum(g.lu_solve(b, lu, piv)?)?
+            }
+            g.backward(loss)?
+            let grad_opt = g.grad(a)?
+            assert grad_opt is .Some(_)
+            let .Some(grad) = grad_opt else { return }
+            for i in 0u64..4 {
+                let up: Vec<f64> = [v for v in base]
+                let dn: Vec<f64> = [v for v in base]
+                up[i] = up[i] + real(eps)
+                dn[i] = dn[i] - real(eps)
+                let num = (factor_loss(kind, up)? - factor_loss(kind, dn)?) / (2.0 * eps)
+                assert near(wide(grad[i]), num, 0.05)
+            }
+        }
+        let g = Graph.new(1)
+        let tri = g.tensor([2.0, 0.5, 0.0, 4.0], [2, 2], true)?
+        let rhs = g.tensor([1.0, 2.0], [2], true)?
+        let sol = g.triangular_solve(rhs, tri, true)?
+        g.backward(g.sum(sol)?)?
+        let gb_opt = g.grad(rhs)?
+        assert gb_opt is .Some(_)
+        let .Some(gb) = gb_opt else { return }
+        assert gb.len() == 2
+        let wide_img = g.tensor([1.0, 0.0, 2.0, 0.0, 1.0, 3.0], [2, 3], true)?
+        let (q, r) = g.qr(wide_img)?
+        assert g.allclose(g.matmul(q, r)?, wide_img, 1e-4, 1e-4)?
+        g.backward(g.sum(r)?)?
+        let gw_opt = g.grad(wide_img)?
+        assert gw_opt is .Some(_)
+        let .Some(gw) = gw_opt else { return }
+        assert gw.len() == 6
     }
 }

@@ -50,14 +50,42 @@ pub fn CrossMapLRN.forward(l: CrossMapLRN, mut g: Graph, x: Tensor) -> Tensor fa
     g.local_response_norm(x, l.size, l.alpha, l.beta, l.k)?
 }
 
-/// `nn.FractionalMaxPool2d`: deterministic fractional max pooling via adaptive max pooling.
+/// Window that still fits a fractional pool from `n` inputs down to `out` outputs.
+priv fn frac_kernel(n: u64, out: u64) -> u64 fails { Error } {
+    if out == 0 || n == 0 || out > n { fail Error.BadArgument { name: "output_size" } }
+    if n >= 2 && out <= n - 1 { 2 } else { 1 }
+}
+
+/// `nn.FractionalMaxPool2d`: fractional max pooling with a kernel that fits the image.
 @derive(Copy)
 pub struct FractionalMaxPool { pub output_h: u64, pub output_w: u64 }
 pub fn FractionalMaxPool.forward(l: FractionalMaxPool, mut g: Graph, x: Tensor) -> Tensor fails { Error } {
-    g.adaptive_max_pool(x, [l.output_h, l.output_w])?
+    let d = dims_of(g, x)?
+    if d.len() != 3 && d.len() != 4 { fail Error.BadArgument { name: "x" } }
+    let kh = frac_kernel(d[d.len() - 2], l.output_h)?
+    let kw = frac_kernel(d[d.len() - 1], l.output_w)?
+    g.fractional_max_pool2d(x, [kh, kw], [l.output_h, l.output_w])?
 }
+/// Fractional max pooling to `output_size`. Rank 5 uses the last three dimensions; otherwise the last two.
 pub fn Graph.fractional_max_pool(mut g: Graph, x: Tensor, output_size: [u64]) -> Tensor fails { Error } {
-    g.adaptive_max_pool(x, output_size)?
+    let d = dims_of(g, x)?
+    if d.len() == 5 {
+        if output_size.len() != 1 && output_size.len() != 3 { fail Error.BadArgument { name: "output_size" } }
+        let od = output_size[0]
+        let oh = if output_size.len() == 1 { output_size[0] } else { output_size[1] }
+        let ow = if output_size.len() == 1 { output_size[0] } else { output_size[2] }
+        let kd = frac_kernel(d[2], od)?
+        let kh = frac_kernel(d[3], oh)?
+        let kw = frac_kernel(d[4], ow)?
+        return g.fractional_max_pool3d(x, [kd, kh, kw], [od, oh, ow])?
+    }
+    if d.len() != 3 && d.len() != 4 { fail Error.BadArgument { name: "x" } }
+    if output_size.len() != 1 && output_size.len() != 2 { fail Error.BadArgument { name: "output_size" } }
+    let oh = output_size[0]
+    let ow = if output_size.len() == 1 { output_size[0] } else { output_size[1] }
+    let kh = frac_kernel(d[d.len() - 2], oh)?
+    let kw = frac_kernel(d[d.len() - 1], ow)?
+    g.fractional_max_pool2d(x, [kh, kw], [oh, ow])?
 }
 
 /// `nn.LazyLinear`: materializes a `Linear` layer from the last dimension of the first input.
@@ -118,7 +146,9 @@ pub fn Graph.lu(mut g: Graph, x: Tensor) -> (Tensor, Vec<u64>) fails { Error } {
         }
     }
     let out: Vec<f64> = [real(v) for v in a]
-    (g.tensor(out, dims)?, move pivots)
+    let src = at(g, x)?
+    let needs = g.nodes[src].needs
+    (put(mut g, move out, move dims, .Lu { a: src }, needs), move pivots)
 }
 
 /// `lu_solve`: solves `A @ X = B` given the `(LU, pivots)` returned by `lu`.
@@ -153,7 +183,10 @@ pub fn Graph.lu_solve(mut g: Graph, b: Tensor, lu: Tensor, pivots: [u64]) -> Ten
         }
     }
     let out: Vec<f64> = [real(v) for v in x]
-    g.tensor(out, bd)?
+    let bi = at(g, b)?
+    let li = at(g, lu)?
+    let needs = g.nodes[bi].needs || g.nodes[li].needs
+    put(mut g, move out, move bd, .LuSolve { b: bi, lu: li, pivots: pivots.to_vec() }, needs)
 }
 
 // --- Special math & elementwise helpers ---

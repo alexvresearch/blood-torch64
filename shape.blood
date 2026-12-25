@@ -247,16 +247,35 @@ pub fn Graph.permute(mut g: Graph, x: Tensor, dims: [i64]) -> Tensor fails { Err
     if order.len() != d.len() { fail Error.BadArgument { name: "dims" } }
     let to: Vec<u64> = [d[j] for j in order]
     let steps: Vec<i64> = [s[j] for j in order]
-    if d.len() == 3 {
+    if !to.is_empty() {
         let a = at(g, x)?
         let v = g.nodes[a].data.view_of()
         let out: Vec<f64> = Vec.filled(count(to), 0.0)
-        for i0 in 0..to[0] { for i1 in 0..to[1] {
-            let dst = (i0 * to[1] + i1) * to[2]
-            let src = i0.to_i64() * steps[0] + i1.to_i64() * steps[1]
-            if steps[2] == 1 { for i2 in 0..to[2] { out[dst + i2] = v[(src + i2.to_i64()).to_u64()] } }
-            else { for i2 in 0..to[2] { out[dst + i2] = v[(src + i2.to_i64() * steps[2]).to_u64()] } }
-        } }
+        let rank = to.len()
+        let run = to[rank - 1]
+        let step = steps[rank - 1]
+        if rank == 1 {
+            if step == 1 { for j in 0..run { out[j] = v[j] } }
+            else { for j in 0..run { out[j] = v[(j.to_i64() * step).to_u64()] } }
+        } else {
+            let outer = count(to[0..rank - 1])
+            let index: Vec<u64> = Vec.filled(rank - 1, 0)
+            let src = 0i64
+            for o in 0..outer {
+                let dst = o * run
+                if step == 1 { for j in 0..run { out[dst + j] = v[(src + j.to_i64()).to_u64()] } }
+                else { for j in 0..run { out[dst + j] = v[(src + j.to_i64() * step).to_u64()] } }
+                let k = rank - 1
+                while k > 0 {
+                    k -= 1
+                    index[k] = index[k] + 1
+                    src = src + steps[k]
+                    if index[k] < to[k] { break }
+                    src = src - steps[k] * to[k].to_i64()
+                    index[k] = 0
+                }
+            }
+        }
         let needs = g.nodes[a].needs
         return put(mut g, move out, move to, .Strided { a, steps: move steps, start: 0 }, needs)
     }
@@ -814,9 +833,58 @@ priv fn merge_run(src_v: [f64], src_i: [u64], mut dst_v: [f64], mut dst_i: [u64]
         }
     }
 }
+priv fn sort_bits(x: f64) -> u64 {
+    let v = if x == 0.0 { 0.0 } else { x }
+    let bits = v.to_bits()
+    if bits & 9223372036854775808 != 0 { bits ^ 18446744073709551615 } else { bits | 9223372036854775808 }
+}
+priv fn radix_sort(mut vals: Vec<f64>, mut idx: Vec<u64>, descending: bool) {
+    let n = vals.len()
+    let nan_v: Vec<f64> = []
+    let nan_i: Vec<u64> = []
+    let fin_v: Vec<f64> = []
+    let fin_i: Vec<u64> = []
+    for i in 0..n {
+        if vals[i] != vals[i] { nan_v.push(vals[i]); nan_i.push(idx[i]) }
+        else { fin_v.push(vals[i]); fin_i.push(idx[i]) }
+    }
+    let m = fin_v.len()
+    let src_v = fin_v
+    let src_i = fin_i
+    let dst_v: Vec<f64> = Vec.filled(m, 0.0)
+    let dst_i: Vec<u64> = Vec.filled(m, 0)
+    let shift = 0u64
+    while shift < 64 {
+        let count: Vec<u64> = Vec.filled(256, 0)
+        for i in 0..m {
+            let key = sort_bits(src_v[i])
+            let byte = (key >> shift) & 255
+            let slot = if descending { 255 - byte } else { byte }
+            count[slot] = count[slot] + 1
+        }
+        let sum = 0u64
+        for b in 0..256 { let c = count[b]; count[b] = sum; sum = sum + c }
+        for i in 0..m {
+            let key = sort_bits(src_v[i])
+            let byte = (key >> shift) & 255
+            let slot = if descending { 255 - byte } else { byte }
+            let at = count[slot]
+            dst_v[at] = src_v[i]
+            dst_i[at] = src_i[i]
+            count[slot] = at + 1
+        }
+        for i in 0..m { src_v[i] = dst_v[i]; src_i[i] = dst_i[i] }
+        shift = shift + 8
+    }
+    let w = 0u64
+    if descending { for i in 0..nan_v.len() { vals[w] = nan_v[i]; idx[w] = nan_i[i]; w = w + 1 } }
+    for i in 0..m { vals[w] = src_v[i]; idx[w] = src_i[i]; w = w + 1 }
+    if !descending { for i in 0..nan_v.len() { vals[w] = nan_v[i]; idx[w] = nan_i[i]; w = w + 1 } }
+}
 priv fn heap_sort(mut vals: Vec<f64>, mut idx: Vec<u64>, descending: bool) {
     let n = vals.len()
     if n < 2 { return }
+    if n > 32 { radix_sort(mut vals, mut idx, descending); return }
     if n <= 32 {
         for i in 1..n {
             let v = vals[i]

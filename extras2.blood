@@ -211,7 +211,12 @@ pub fn Graph.qr(mut g: Graph, x: Tensor) -> (Tensor, Tensor) fails { Error } {
     let r_dims = r_arr.shape().to_vec()
     let q_data: Vec<f64> = [real(v) for v in q_arr.values()]
     let r_data: Vec<f64> = [real(v) for v in r_arr.values()]
-    (g.tensor(q_data, q_dims)?, g.tensor(r_data, r_dims)?)
+    let a = at(g, x)?
+    let needs = g.nodes[a].needs
+    let q = put(mut g, move q_data, move q_dims, .QrQ { a, r: 0 }, needs)
+    let r = put(mut g, move r_data, move r_dims, .QrR { a, q: q.id }, needs)
+    if needs && g.grad_enabled { g.nodes[q.id].op = .QrQ { a, r: r.id } }
+    (q, r)
 }
 
 /// `linalg.svd`: reduced singular value decomposition returning `(U, S, Vh)`.
@@ -227,7 +232,16 @@ pub fn Graph.svd(mut g: Graph, x: Tensor) -> (Tensor, Tensor, Tensor) fails { Er
     let u_data: Vec<f64> = [real(v) for v in svd_res.u.values()]
     let s_data: Vec<f64> = [real(v) for v in svd_res.s.values()]
     let vt_data: Vec<f64> = [real(v) for v in svd_res.vt.values()]
-    (g.tensor(u_data, u_dims)?, g.tensor(s_data, s_dims)?, g.tensor(vt_data, vt_dims)?)
+    let a = at(g, x)?
+    let needs = g.nodes[a].needs
+    let u = put(mut g, move u_data, move u_dims, .SvdU { a, s: 0, vt: 0 }, needs)
+    let s = put(mut g, move s_data, move s_dims, .SvdS { a, u: u.id, vt: 0 }, needs)
+    let vt = put(mut g, move vt_data, move vt_dims, .SvdVt { a, u: u.id, s: s.id }, needs)
+    if needs && g.grad_enabled {
+        g.nodes[u.id].op = .SvdU { a, s: s.id, vt: vt.id }
+        g.nodes[s.id].op = .SvdS { a, u: u.id, vt: vt.id }
+    }
+    (u, s, vt)
 }
 
 /// `triangular_solve`: solves `A @ X = B` for a square triangular matrix `A`.
@@ -258,7 +272,10 @@ pub fn Graph.triangular_solve(mut g: Graph, b: Tensor, a: Tensor, upper: bool = 
         }
     }
     let data: Vec<f64> = [real(v) for v in out]
-    g.tensor(data, bd)?
+    let bi = at(g, b)?
+    let ai = at(g, a)?
+    let needs = g.nodes[bi].needs || g.nodes[ai].needs
+    put(mut g, move data, move bd, .TriSolve { b: bi, a: ai, upper }, needs)
 }
 
 /// `cholesky_inverse`: computes `(L @ L^T)^{-1}` from a lower-triangular Cholesky factor `L`.

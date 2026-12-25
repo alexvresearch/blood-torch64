@@ -246,21 +246,37 @@ priv fn columns(p: Window, image: [f64], mut cols: [f64]) {
     let plane = p.size[1] * p.size[2]
     let s2 = p.stride[2]
     let n = volume(p.out)
+    let flat = p.kernel[0] == 1 && p.size[0] == 1 && p.out[0] == 1 && p.dilation[0] == 1 && p.dilation[1] == 1 && p.dilation[2] == 1
     let row: u64 = 0
     for c in 0..p.from_c / p.groups { for k0 in 0..p.kernel[0] { let r0 = reach(p, 0, k0); for k1 in 0..p.kernel[1] { let r1 = reach(p, 1, k1); for k2 in 0..p.kernel[2] {
         let r2 = reach(p, 2, k2)
         for i in row * n..(row + 1) * n { cols[i] = 0.0 }
-        for a in r0.0..r0.1 { for b in r1.0..r1.1 {
-            let y0 = (r0.2 + (a * p.stride[0]).to_i64()).to_u64()
-            let y1 = (r1.2 + (b * p.stride[1]).to_i64()).to_u64()
-            let line = c * p.size[0] * plane + y0 * plane + y1 * p.size[2]
-            let to = row * n + (a * p.out[1] + b) * o2
-            if r2.0 < r2.1 {
-                let first = line + (r2.2 + (r2.0 * s2).to_i64()).to_u64()
-                let len = r2.1 - r2.0
-                for j in 0..len { cols[to + r2.0 + j] = image[first + j * s2] }
+        if flat {
+            for b in r1.0..r1.1 {
+                let y1 = (r1.2 + (b * p.stride[1]).to_i64()).to_u64()
+                let line = c * plane + y1 * p.size[2]
+                let to = row * n + b * o2
+                if r2.0 < r2.1 && s2 == 1 {
+                    let first = line + (r2.2 + r2.0.to_i64()).to_u64()
+                    for j in 0..r2.1 - r2.0 { cols[to + r2.0 + j] = image[first + j] }
+                } else if r2.0 < r2.1 {
+                    let first = line + (r2.2 + (r2.0 * s2).to_i64()).to_u64()
+                    for j in 0..r2.1 - r2.0 { cols[to + r2.0 + j] = image[first + j * s2] }
+                }
             }
-        } }
+        } else {
+            for a in r0.0..r0.1 { for b in r1.0..r1.1 {
+                let y0 = (r0.2 + (a * p.stride[0]).to_i64()).to_u64()
+                let y1 = (r1.2 + (b * p.stride[1]).to_i64()).to_u64()
+                let line = c * p.size[0] * plane + y0 * plane + y1 * p.size[2]
+                let to = row * n + (a * p.out[1] + b) * o2
+                if r2.0 < r2.1 {
+                    let first = line + (r2.2 + (r2.0 * s2).to_i64()).to_u64()
+                    let len = r2.1 - r2.0
+                    for j in 0..len { cols[to + r2.0 + j] = image[first + j * s2] }
+                }
+            } }
+        }
         row = row + 1
     } } } }
 }
