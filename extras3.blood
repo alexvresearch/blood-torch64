@@ -297,18 +297,18 @@ pub fn Graph.nextafter(mut g: Graph, a: Tensor, b: Tensor) -> Tensor fails { Err
     let vb = g.values(b)?
     let out: Vec<f64> = []
     for i in 0..va.len() {
-        let x = wide(va[i])
-        let y = wide(vb[i])
+        let x = va[i]
+        let y = vb[i]
         if x != x || y != y { out.push(real(std.f64.NAN)); continue }
-        if x == y { out.push(vb[i]); continue }
+        if x == y { out.push(y); continue }
         if x == 0.0 {
             let tiny = std.f64.from_bits(1u64)
-            out.push(real(if y > 0.0 { tiny } else { -tiny }))
+            out.push(if y > 0.0 { tiny } else { -tiny })
             continue
         }
         let bits = x.to_bits()
         let next_bits = if (x < y) == (x > 0.0) { bits + 1 } else { bits - 1 }
-        out.push(real(std.f64.from_bits(next_bits)))
+        out.push(std.f64.from_bits(next_bits))
     }
     g.tensor(out, ad)?
 }

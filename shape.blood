@@ -77,7 +77,10 @@ priv fn gathered(x: [f64], dims: [u64], steps: [i64], start: i64) -> Vec<f64> {
         let from_here = starts[r]
         if step == 1 { let _ = std.slice.copy_from(mut dst, x[from_here..from_here + run]) }
         else if step == 0 { std.slice.fill(mut dst, x[from_here]) }
-        else { let p = from_here.to_i64(); for j in 0..run { dst[j] = x[p.to_u64()]; p = p + step } }
+        else {
+            let p = from_here.to_i64()
+            for j in 0..run { dst[j] = x[(p + j.to_i64() * step).to_u64()] }
+        }
     }
     move out
 }
@@ -244,6 +247,19 @@ pub fn Graph.permute(mut g: Graph, x: Tensor, dims: [i64]) -> Tensor fails { Err
     if order.len() != d.len() { fail Error.BadArgument { name: "dims" } }
     let to: Vec<u64> = [d[j] for j in order]
     let steps: Vec<i64> = [s[j] for j in order]
+    if d.len() == 3 {
+        let a = at(g, x)?
+        let v = g.nodes[a].data.view_of()
+        let out: Vec<f64> = Vec.filled(count(to), 0.0)
+        for i0 in 0..to[0] { for i1 in 0..to[1] {
+            let dst = (i0 * to[1] + i1) * to[2]
+            let src = i0.to_i64() * steps[0] + i1.to_i64() * steps[1]
+            if steps[2] == 1 { for i2 in 0..to[2] { out[dst + i2] = v[(src + i2.to_i64()).to_u64()] } }
+            else { for i2 in 0..to[2] { out[dst + i2] = v[(src + i2.to_i64() * steps[2]).to_u64()] } }
+        } }
+        let needs = g.nodes[a].needs
+        return put(mut g, move out, move to, .Strided { a, steps: move steps, start: 0 }, needs)
+    }
     strided(mut g, x, move to, move steps)?
 }
 pub fn Graph.transpose(mut g: Graph, x: Tensor, dim0: i64, dim1: i64) -> Tensor fails { Error } {
@@ -787,21 +803,50 @@ priv fn sift(mut vals: Vec<f64>, mut idx: Vec<u64>, start: u64, last: u64, desce
         root = pick
     }
 }
+priv fn merge_run(src_v: [f64], src_i: [u64], mut dst_v: [f64], mut dst_i: [u64], lo: u64, mid: u64, hi: u64, descending: bool) {
+    let a = lo
+    let b = mid
+    for k in lo..hi {
+        if a < mid && (b >= hi || !before(src_v[b], src_i[b], src_v[a], src_i[a], descending)) {
+            dst_v[k] = src_v[a]; dst_i[k] = src_i[a]; a = a + 1
+        } else {
+            dst_v[k] = src_v[b]; dst_i[k] = src_i[b]; b = b + 1
+        }
+    }
+}
 priv fn heap_sort(mut vals: Vec<f64>, mut idx: Vec<u64>, descending: bool) {
     let n = vals.len()
     if n < 2 { return }
-    let start = n / 2
-    while start > 0 {
-        start = start - 1
-        sift(mut vals, mut idx, start, n, descending)
+    if n <= 32 {
+        for i in 1..n {
+            let v = vals[i]
+            let id = idx[i]
+            let j = i
+            while j > 0 && before(v, id, vals[j - 1], idx[j - 1], descending) {
+                vals[j] = vals[j - 1]; idx[j] = idx[j - 1]; j = j - 1
+            }
+            vals[j] = v; idx[j] = id
+        }
+        return
     }
-    let last = n
-    while last > 1 {
-        last = last - 1
-        let tv = vals[0]; vals[0] = vals[last]; vals[last] = tv
-        let ti = idx[0]; idx[0] = idx[last]; idx[last] = ti
-        sift(mut vals, mut idx, 0, last, descending)
+    let buf_v: Vec<f64> = Vec.filled(n, 0.0)
+    let buf_i: Vec<u64> = Vec.filled(n, 0)
+    let width: u64 = 1
+    let from_vals = true
+    while width < n {
+        let w = width
+        let lo: u64 = 0
+        while lo < n {
+            let mid = if lo + w < n { lo + w } else { n }
+            let hi = if lo + 2 * w < n { lo + 2 * w } else { n }
+            if from_vals { merge_run(vals, idx, mut buf_v, mut buf_i, lo, mid, hi, descending) }
+            else { merge_run(buf_v, buf_i, mut vals, mut idx, lo, mid, hi, descending) }
+            lo = hi
+        }
+        from_vals = !from_vals
+        width = width * 2
     }
+    if !from_vals { for i in 0..n { vals[i] = buf_v[i]; idx[i] = buf_i[i] } }
 }
 /// The middle element along `dim`, the lower of two.
 pub fn Graph.median(mut g: Graph, x: Tensor, dim: i64 = -1, keepdim: bool = false) -> Tensor fails { Error } {

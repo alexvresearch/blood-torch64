@@ -1,0 +1,182 @@
+// Made by scripts/double.py from blood-torch/extras5.blood; change that file instead.
+/// More CPU names: aliases, channel dropout, fractional pooling, linear cross entropy and small layers.
+namespace torch64
+
+/// `multiply`: the same as `mul`.
+pub fn Graph.multiply(mut g: Graph, x: Tensor, y: Tensor) -> Tensor fails { Error } { g.mul(x, y)? }
+/// `divide`: the same as `div`.
+pub fn Graph.divide(mut g: Graph, x: Tensor, y: Tensor) -> Tensor fails { Error } { g.div(x, y)? }
+/// `subtract`: the same as `sub`.
+pub fn Graph.subtract(mut g: Graph, x: Tensor, y: Tensor) -> Tensor fails { Error } { g.sub(x, y)? }
+/// `clamp_min`: every element at least `min`.
+pub fn Graph.clamp_min(mut g: Graph, x: Tensor, min: f64) -> Tensor fails { Error } { g.clamp(x, .Some(min))? }
+/// `clamp_max`: every element at most `max`.
+pub fn Graph.clamp_max(mut g: Graph, x: Tensor, max: f64) -> Tensor fails { Error } { g.clamp(x, .None, .Some(max))? }
+
+/// Channel dropout for `[C, L]` or `[N, C, L]`.
+pub fn Graph.dropout1d(mut g: Graph, x: Tensor, p: f64 = 0.5) -> Tensor fails { Error } {
+    let n = dims_of(g, x)?.len()
+    if n != 2 && n != 3 { fail Error.BadArgument { name: "x" } }
+    dropped(mut g, x, p, 2)?
+}
+/// Channel dropout for `[C, H, W]` or `[N, C, H, W]`.
+pub fn Graph.dropout2d(mut g: Graph, x: Tensor, p: f64 = 0.5) -> Tensor fails { Error } {
+    let n = dims_of(g, x)?.len()
+    if n != 3 && n != 4 { fail Error.BadArgument { name: "x" } }
+    dropped(mut g, x, p, 2)?
+}
+/// Channel dropout for `[C, D, H, W]` or `[N, C, D, H, W]`.
+pub fn Graph.dropout3d(mut g: Graph, x: Tensor, p: f64 = 0.5) -> Tensor fails { Error } {
+    let n = dims_of(g, x)?.len()
+    if n != 4 && n != 5 { fail Error.BadArgument { name: "x" } }
+    dropped(mut g, x, p, 2)?
+}
+
+/// `linear` then `cross_entropy`.
+pub fn Graph.linear_cross_entropy(mut g: Graph, x: Tensor, weight: Tensor, bias: Option<Tensor>, target: [u64], ignore_index: Option<u64> = .None, label_smoothing: f64 = 0.0, reduction: Reduction = .Mean) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    let scores = g.linear(x, weight, bias)?
+    g.cross_entropy(scores, target, .None, ignore_index, label_smoothing, reduction)?
+}
+
+priv fn pool_starts(n: u64, out: u64, k: u64, sample: f64) -> Vec<u64> fails { Error } {
+    if k == 0 || out == 0 || n < k || out > n - k + 1 { fail Error.BadArgument { name: "output_size" } }
+    let starts: Vec<u64> = Vec.filled(out, 0)
+    if out == 1 { starts[0] = 0; return move starts }
+    let alpha = (n - k).to_f64() / (out - 1).to_f64()
+    for i in 0..out - 1 { starts[i] = (((i.to_f64() + sample) * alpha) - (sample * alpha)).to_u64() }
+    starts[out - 1] = n - k
+    move starts
+}
+
+/// Fractional max pooling over the last two image dimensions. The window starts follow one draw per plane.
+pub fn Graph.fractional_max_pool2d(mut g: Graph, x: Tensor, kernel: [u64], output_size: [u64]) -> Tensor fails { Error } {
+    let d = dims_of(g, x)?
+    if d.len() != 3 && d.len() != 4 { fail Error.BadArgument { name: "x" } }
+    let kh = if kernel.len() == 1 { kernel[0] } else if kernel.len() == 2 { kernel[0] } else { fail Error.BadArgument { name: "kernel_size" } }
+    let kw = if kernel.len() == 1 { kernel[0] } else { kernel[1] }
+    let oh = if output_size.len() == 1 { output_size[0] } else if output_size.len() == 2 { output_size[0] } else { fail Error.BadArgument { name: "output_size" } }
+    let ow = if output_size.len() == 1 { output_size[0] } else { output_size[1] }
+    let batched = d.len() == 4
+    let n = if batched { d[0] } else { 1 }
+    let c = if batched { d[1] } else { d[0] }
+    let h = d[d.len() - 2]
+    let w = d[d.len() - 1]
+    let rows = pool_starts(h, oh, kh, g.rng.range_f64(0.0, 1.0))?
+    let cols = pool_starts(w, ow, kw, g.rng.range_f64(0.0, 1.0))?
+    let plane = h * w
+    let out_plane = oh * ow
+    let places: Vec<u64> = Vec.filled(n * c * out_plane, 0)
+    let v = g.values(x)?
+    for b in 0..n { for ch in 0..c {
+        let base = (b * c + ch) * plane
+        for i in 0..oh { for j in 0..ow {
+            let top: f64 = -std.f64.INFINITY
+            let place: u64 = 0
+            let found = false
+            for a in 0..kh { for t in 0..kw {
+                let q = base + (rows[i] + a) * w + cols[j] + t
+                if !found || v[q] > top || (v[q] != v[q] && top == top) { top = v[q]; place = q; found = true }
+            } }
+            places[(b * c + ch) * out_plane + i * ow + j] = place
+        } }
+    } }
+    let to: Vec<u64> = if batched { [n, c, oh, ow] } else { [c, oh, ow] }
+    pick(mut g, x, move places, move to)?
+}
+
+/// Fractional max pooling over the last three volume dimensions.
+pub fn Graph.fractional_max_pool3d(mut g: Graph, x: Tensor, kernel: [u64], output_size: [u64]) -> Tensor fails { Error } {
+    let d = dims_of(g, x)?
+    if d.len() != 4 && d.len() != 5 { fail Error.BadArgument { name: "x" } }
+    let kd = if kernel.len() == 1 { kernel[0] } else if kernel.len() == 3 { kernel[0] } else { fail Error.BadArgument { name: "kernel_size" } }
+    let kh = if kernel.len() == 1 { kernel[0] } else { kernel[1] }
+    let kw = if kernel.len() == 1 { kernel[0] } else { kernel[2] }
+    let od = if output_size.len() == 1 { output_size[0] } else if output_size.len() == 3 { output_size[0] } else { fail Error.BadArgument { name: "output_size" } }
+    let oh = if output_size.len() == 1 { output_size[0] } else { output_size[1] }
+    let ow = if output_size.len() == 1 { output_size[0] } else { output_size[2] }
+    let batched = d.len() == 5
+    let n = if batched { d[0] } else { 1 }
+    let c = if batched { d[1] } else { d[0] }
+    let depth = d[d.len() - 3]
+    let h = d[d.len() - 2]
+    let w = d[d.len() - 1]
+    let zs = pool_starts(depth, od, kd, g.rng.range_f64(0.0, 1.0))?
+    let rows = pool_starts(h, oh, kh, g.rng.range_f64(0.0, 1.0))?
+    let cols = pool_starts(w, ow, kw, g.rng.range_f64(0.0, 1.0))?
+    let plane = depth * h * w
+    let out_plane = od * oh * ow
+    let places: Vec<u64> = Vec.filled(n * c * out_plane, 0)
+    let v = g.values(x)?
+    for b in 0..n { for ch in 0..c {
+        let base = (b * c + ch) * plane
+        for z in 0..od { for i in 0..oh { for j in 0..ow {
+            let top: f64 = -std.f64.INFINITY
+            let place: u64 = 0
+            let found = false
+            for a in 0..kd { for p in 0..kh { for t in 0..kw {
+                let q = base + ((zs[z] + a) * h + rows[i] + p) * w + cols[j] + t
+                if !found || v[q] > top || (v[q] != v[q] && top == top) { top = v[q]; place = q; found = true }
+            } } }
+            places[(b * c + ch) * out_plane + (z * oh + i) * ow + j] = place
+        } } }
+    } }
+    let to: Vec<u64> = if batched { [n, c, od, oh, ow] } else { [c, od, oh, ow] }
+    pick(mut g, x, move places, move to)?
+}
+
+@derive(Copy)
+pub struct Flatten { pub start_dim: i64 = 1, pub end_dim: i64 = -1 }
+pub fn Flatten.forward(l: Flatten, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.flatten(x, l.start_dim, l.end_dim)? }
+pub struct Unflatten { pub dim: i64, pub sizes: Vec<u64> }
+pub fn Unflatten.forward(l: Unflatten, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.unflatten(x, l.dim, l.sizes)? }
+@derive(Copy)
+pub struct PixelShuffle { pub upscale_factor: u64 }
+pub fn PixelShuffle.forward(l: PixelShuffle, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.pixel_shuffle(x, l.upscale_factor)? }
+@derive(Copy)
+pub struct PixelUnshuffle { pub downscale_factor: u64 }
+pub fn PixelUnshuffle.forward(l: PixelUnshuffle, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.pixel_unshuffle(x, l.downscale_factor)? }
+@derive(Copy)
+pub struct ChannelShuffle { pub groups: u64 }
+pub fn ChannelShuffle.forward(l: ChannelShuffle, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.channel_shuffle(x, l.groups)? }
+@derive(Copy)
+pub struct Softmax2d {}
+pub fn Softmax2d.forward(l: Softmax2d, mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    let _ = l
+    let d = dims_of(g, x)?
+    if d.len() != 3 && d.len() != 4 { fail Error.BadArgument { name: "x" } }
+    g.softmax(x, if d.len() == 4 { 1 } else { 0 })?
+}
+@derive(Copy)
+pub struct Dropout { pub p: f64 = 0.5 }
+pub fn Dropout.forward(l: Dropout, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.dropout(x, l.p)? }
+@derive(Copy)
+pub struct Dropout1d { pub p: f64 = 0.5 }
+pub fn Dropout1d.forward(l: Dropout1d, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.dropout1d(x, l.p)? }
+@derive(Copy)
+pub struct Dropout2d { pub p: f64 = 0.5 }
+pub fn Dropout2d.forward(l: Dropout2d, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.dropout2d(x, l.p)? }
+@derive(Copy)
+pub struct Dropout3d { pub p: f64 = 0.5 }
+pub fn Dropout3d.forward(l: Dropout3d, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.dropout3d(x, l.p)? }
+@derive(Copy)
+pub struct CosineSimilarity { pub dim: i64 = 1, pub eps: f64 = 1e-8 }
+pub fn CosineSimilarity.forward(l: CosineSimilarity, mut g: Graph, a: Tensor, b: Tensor) -> Tensor fails { Error } { g.cosine_similarity(a, b, l.dim, l.eps)? }
+@derive(Copy)
+pub struct PairwiseDistance { pub p: f64 = 2.0, pub eps: f64 = 1e-6, pub keepdim: bool = false }
+pub fn PairwiseDistance.forward(l: PairwiseDistance, mut g: Graph, a: Tensor, b: Tensor) -> Tensor fails { Error } { g.pairwise_distance(a, b, l.p, l.eps, l.keepdim)? }
+pub struct FractionalMaxPool2d { pub kernel: Vec<u64>, pub output_size: Vec<u64> }
+pub fn FractionalMaxPool2d.forward(l: FractionalMaxPool2d, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.fractional_max_pool2d(x, l.kernel, l.output_size)? }
+pub struct FractionalMaxPool3d { pub kernel: Vec<u64>, pub output_size: Vec<u64> }
+pub fn FractionalMaxPool3d.forward(l: FractionalMaxPool3d, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.fractional_max_pool3d(x, l.kernel, l.output_size)? }
+
+pub struct ModuleDict { pub items: Vec<(str, Sequential)> }
+pub fn ModuleDict.forward(m: ModuleDict, mut g: Graph, name: str, x: Tensor) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    for item in m.items { if item.0 == name { return item.1.forward(mut g, x)? } }
+    fail Error.BadArgument { name: "name" }
+}
+pub struct ParameterList { pub values: Vec<Tensor> }
+pub struct ParameterDict { pub items: Vec<(str, Tensor)> }
+pub fn ParameterDict.get(d: ParameterDict, name: str) -> Tensor fails { Error } {
+    for item in d.items { if item.0 == name { return item.1 } }
+    fail Error.BadArgument { name: "name" }
+}
