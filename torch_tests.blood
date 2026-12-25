@@ -507,3 +507,26 @@ test "sparse adam, lu solve, special math, scatter, layers and predicates" {
         assert g.tolist(g.zero(b)?)? == [0.0, 0.0] && g.tolist(g.fill(b, 3.0)?)? == [3.0, 3.0]
     }
 }
+
+test "aliases, nextafter, channel dropout, fractional pool and sort" {
+    provide { blas.Ref } {
+        let g = Graph.new(3)
+        let x = g.tensor([1.0, -2.0, 3.0, 0.5], [2, 2])?
+        assert g.values(g.multiply(x, x)?)?.to_vec() == g.values(g.mul(x, x)?)?.to_vec()
+        assert g.values(g.clamp_min(x, 0.0)?)?.to_vec() == [1.0, 0.0, 3.0, 0.5]
+        assert g.values(g.clamp_max(x, 1.0)?)?.to_vec() == [1.0, -2.0, 1.0, 0.5]
+        let one = g.tensor([1.0], [1])?
+        let nxt = g.nextafter(one, g.tensor([2.0], [1])?)?
+        assert g.values(nxt)?[0] > 1.0
+        let img = g.reshape(g.linspace(0.0, 1.0, 16), [1, 1, 4, 4])?
+        assert g.shape(g.fractional_max_pool2d(img, [2], [2, 2])?)? == [1, 1, 2, 2]
+        assert g.shape(FractionalMaxPool2d { kernel: [2], output_size: [2, 2] }.forward(mut g, img)?)? == [1, 1, 2, 2]
+        g.training = false
+        assert g.values(g.dropout2d(img, 0.5)?)?.to_vec() == g.values(img)?.to_vec()
+        let (sorted, _) = g.sort(g.tensor([3.0, 1.0, 2.0, 1.0], [4])?)?
+        assert g.values(sorted)?.to_vec() == [1.0, 1.0, 2.0, 3.0]
+        let cube = g.reshape(g.arange(0.0, 8.0), [2, 2, 2])?
+        assert g.values(g.permute(cube, [2, 0, 1])?)?.to_vec() == [0.0, 2.0, 4.0, 6.0, 1.0, 3.0, 5.0, 7.0]
+        assert g.values(Flatten {}.forward(mut g, x)?)?.len() == 4
+    }
+}
