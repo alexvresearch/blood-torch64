@@ -1,0 +1,892 @@
+// Made by scripts/double.py from blood-torch/extras4.blood; change that file instead.
+/// Remaining CPU tensor, `nn` and `nn.functional` names: copies, views, bitwise math, special
+/// functions, the short-time Fourier transform, sparse COO tensors and layers that wrap them.
+namespace torch64
+
+// --- Copies, metadata and the devices this CPU port has ---
+
+/// A new tensor with the same numbers. Gradients flow back to `x`. This is `clone`.
+pub fn Graph.cloned(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.mul_scalar(x, 1.0)? }
+/// A dense copy in row-major order. Every tensor in this port is already stored that way.
+pub fn Graph.contiguous(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.ndim(g: Graph, x: Tensor) -> u64 fails { Error } { g.shape(x)?.len() }
+pub fn Graph.nbytes(g: Graph, x: Tensor) -> u64 fails { Error } { g.numel(x)? * width() }
+pub fn Graph.element_size(g: Graph, x: Tensor) -> u64 fails { Error } { let _ = at(g, x)?; width() }
+pub fn Graph.itemsize(g: Graph, x: Tensor) -> u64 fails { Error } { g.element_size(x)? }
+/// The row-major step of each dimension, in elements.
+pub fn Graph.stride(g: Graph, x: Tensor) -> Vec<i64> fails { Error } { strides_of(dims_of(g, x)?) }
+pub fn Graph.storage_offset(g: Graph, x: Tensor) -> u64 fails { Error } { let _ = at(g, x)?; 0 }
+pub fn Graph.is_leaf(g: Graph, x: Tensor) -> bool fails { Error } {
+    let i = at(g, x)?
+    match g.nodes[i].op { .Leaf => true, _ => false }
+}
+pub fn Graph.retains_grad(g: Graph, x: Tensor) -> bool fails { Error } { g.nodes[at(g, x)?].keep }
+pub fn Graph.is_complex(g: Graph, x: Tensor) -> bool fails { Error } { let _ = at(g, x)?; false }
+pub fn Graph.is_conj(g: Graph, x: Tensor) -> bool fails { Error } { let _ = at(g, x)?; false }
+pub fn Graph.is_cuda(g: Graph, x: Tensor) -> bool fails { Error } { let _ = at(g, x)?; false }
+pub fn Graph.is_meta(g: Graph, x: Tensor) -> bool fails { Error } { let _ = at(g, x)?; false }
+pub fn Graph.is_pinned(g: Graph, x: Tensor) -> bool fails { Error } { let _ = at(g, x)?; false }
+pub fn Graph.is_quantized(g: Graph, x: Tensor) -> bool fails { Error } { let _ = at(g, x)?; false }
+pub fn Graph.is_sparse(g: Graph, x: Tensor) -> bool fails { Error } { let _ = at(g, x)?; false }
+pub fn Graph.is_inference(g: Graph, x: Tensor) -> bool fails { Error } { let _ = at(g, x)?; !g.grad_enabled }
+pub fn Graph.device(g: Graph, x: Tensor) -> str fails { Error } { let _ = at(g, x)?; "cpu" }
+pub fn Graph.get_device(g: Graph, x: Tensor) -> i64 fails { Error } { let _ = at(g, x)?; -1 }
+pub fn Graph.cpu(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.to(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.type(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.float(x)? }
+pub fn Graph.type_as(mut g: Graph, x: Tensor, other: Tensor) -> Tensor fails { Error } { let _ = at(g, other)?; g.float(x)? }
+/// This port has no GPU. Calling it fails rather than pretending the tensor moved.
+pub fn Graph.cuda(mut g: Graph, x: Tensor) -> Tensor fails { Error } { let _ = at(g, x)?; fail Error.BadArgument { name: "cuda" } }
+pub fn Graph.xpu(mut g: Graph, x: Tensor) -> Tensor fails { Error } { let _ = at(g, x)?; fail Error.BadArgument { name: "xpu" } }
+pub fn Graph.pin_memory(mut g: Graph, x: Tensor) -> Tensor fails { Error } { let _ = at(g, x)?; fail Error.BadArgument { name: "pin_memory" } }
+pub fn Graph.real(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.imag(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.zeros(dims_of(g, x)?) }
+pub fn Graph.conj(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.conj_physical(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.resolve_conj(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.resolve_neg(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+/// For a real matrix this is the transpose.
+pub fn Graph.adjoint(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.t(x)? }
+/// Phase of a real number: 0 when it is not negative, `pi` when it is.
+pub fn Graph.angle(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    let d = dims_of(g, x)?
+    let out: Vec<f64> = []
+    for v in g.values(x)? { out.push(if v < 0.0 { PI } else { 0.0 }) }
+    g.tensor(out, d)?
+}
+pub fn Graph.numpy(g: Graph, x: Tensor) -> arr.Array<f64> fails { Error, arr.Error } { g.to_array(x)? }
+pub fn Graph.as_subclass(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.share_memory(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.is_shared(g: Graph, x: Tensor) -> bool fails { Error } { let _ = at(g, x)?; false }
+pub fn Graph.record_stream(g: Graph, x: Tensor) fails { Error } { let _ = at(g, x)? }
+pub fn Graph.data_ptr(g: Graph, x: Tensor) -> u64 fails { Error } { at(g, x)? }
+pub fn Graph.const_data_ptr(g: Graph, x: Tensor) -> u64 fails { Error } { g.data_ptr(x)? }
+pub fn Graph.untyped_storage(g: Graph, x: Tensor) -> Vec<f64> fails { Error } { g.values(x)?.to_vec() }
+pub fn Graph.storage(g: Graph, x: Tensor) -> Vec<f64> fails { Error } { g.untyped_storage(x)? }
+pub fn Graph.storage_type(g: Graph, x: Tensor) -> str fails { Error } { let _ = at(g, x)?; "dense" }
+pub fn Graph.dim_order(g: Graph, x: Tensor) -> Vec<u64> fails { Error } { [i for i in 0..g.ndim(x)?] }
+pub fn Graph.sparse_dim(g: Graph, x: Tensor) -> u64 fails { Error } { let _ = at(g, x)?; 0 }
+pub fn Graph.dense_dim(g: Graph, x: Tensor) -> u64 fails { Error } { g.ndim(x)? }
+pub fn Graph.qscheme(g: Graph, x: Tensor) -> str fails { Error } { let _ = at(g, x)?; "none" }
+pub fn Graph.q_scale(g: Graph, x: Tensor) -> f64 fails { Error } { let _ = at(g, x)?; 1.0 }
+pub fn Graph.q_zero_point(g: Graph, x: Tensor) -> i64 fails { Error } { let _ = at(g, x)?; 0 }
+pub fn Graph.dequantize(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.int_repr(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    if !g.is_quantized(x)? { fail Error.BadArgument { name: "int_repr" } }
+    g.cloned(x)?
+}
+pub fn Graph.q_per_channel_scales(g: Graph, x: Tensor) -> Vec<f64> fails { Error } { let _ = at(g, x)?; fail Error.BadArgument { name: "q_per_channel_scales" } }
+pub fn Graph.q_per_channel_zero_points(g: Graph, x: Tensor) -> Vec<i64> fails { Error } { let _ = at(g, x)?; fail Error.BadArgument { name: "q_per_channel_zero_points" } }
+pub fn Graph.q_per_channel_axis(g: Graph, x: Tensor) -> i64 fails { Error } { let _ = at(g, x)?; fail Error.BadArgument { name: "q_per_channel_axis" } }
+
+// --- Casts. Integer casts truncate toward zero and stay in the package float type. ---
+
+priv fn truncated(mut g: Graph, x: Tensor, lo: f64, hi: f64) -> Tensor fails { Error } {
+    let d = dims_of(g, x)?
+    let out: Vec<f64> = []
+    for v in g.values(x)? {
+        let t = wide(v).trunc()
+        out.push(real(if t < lo { lo } else if t > hi { hi } else { t }))
+    }
+    g.tensor(out, d)?
+}
+pub fn Graph.float(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.double(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+pub fn Graph.half(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    let d = dims_of(g, x)?
+    let out: Vec<f64> = [real(from_half(to_half(wide(v)))) for v in g.values(x)?]
+    g.tensor(out, d)?
+}
+pub fn Graph.bfloat16(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    let d = dims_of(g, x)?
+    let out: Vec<f64> = []
+    for v in g.values(x)? {
+        // f32 stays
+        let bits = wide(v).to_f32().to_bits()
+        let rounded = (bits + 0x8000) & 0xFFFF0000
+        let back = std.f32.from_bits(rounded).to_f64()
+        // f32 ends
+        out.push(real(back))
+    }
+    g.tensor(out, d)?
+}
+pub fn Graph.bool(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    let out: Vec<f64> = [if v != 0.0 { 1.0 } else { 0.0 } for v in g.values(x)?]
+    g.tensor(out, dims_of(g, x)?)?
+}
+pub fn Graph.byte(mut g: Graph, x: Tensor) -> Tensor fails { Error } { truncated(mut g, x, 0.0, 255.0)? }
+pub fn Graph.char(mut g: Graph, x: Tensor) -> Tensor fails { Error } { truncated(mut g, x, -128.0, 127.0)? }
+pub fn Graph.short(mut g: Graph, x: Tensor) -> Tensor fails { Error } { truncated(mut g, x, -32768.0, 32767.0)? }
+pub fn Graph.int(mut g: Graph, x: Tensor) -> Tensor fails { Error } { truncated(mut g, x, -2147483648.0, 2147483647.0)? }
+pub fn Graph.long(mut g: Graph, x: Tensor) -> Tensor fails { Error } { truncated(mut g, x, -9223372036854775808.0, 9223372036854775807.0)? }
+pub fn Graph.chalf(mut g: Graph, x: Tensor) -> Tensor fails { Error } { let _ = at(g, x)?; fail Error.BadArgument { name: "chalf" } }
+pub fn Graph.cfloat(mut g: Graph, x: Tensor) -> Tensor fails { Error } { let _ = at(g, x)?; fail Error.BadArgument { name: "cfloat" } }
+pub fn Graph.cdouble(mut g: Graph, x: Tensor) -> Tensor fails { Error } { let _ = at(g, x)?; fail Error.BadArgument { name: "cdouble" } }
+
+priv fn to_half(x: f64) -> u64 {
+    if x != x { return 0x7E00 }
+    let sign: u64 = if x < 0.0 || (x == 0.0 && 1.0 / x < 0.0) { 1 } else { 0 }
+    let a = x.abs()
+    if a == std.f64.INFINITY { return (sign << 15) | 0x7C00 }
+    if a == 0.0 { return sign << 15 }
+    let bits = a.to_bits()
+    let exp = ((bits >> 52) & 0x7FF).to_i64() - 1023
+    let mant = bits & 0xFFFFFFFFFFFFF
+    if exp > 15 { return (sign << 15) | 0x7C00 }
+    if exp < -24 { return sign << 15 }
+    if exp < -14 {
+        let shift = (-14 - exp).to_u64()
+        let full = mant | 0x10000000000000
+        let half_m = full >> (42 + shift)
+        let rest = full & ((1 << (42 + shift)) - 1)
+        let midway = 1 << (41 + shift)
+        let rounded = if rest > midway || (rest == midway && half_m & 1 == 1) { half_m + 1 } else { half_m }
+        return (sign << 15) | rounded
+    }
+    let half_m = mant >> 42
+    let rest = mant & 0x3FFFFFFFFFF
+    let e = exp + 15
+    let rounded = if rest > 0x20000000000 || (rest == 0x20000000000 && half_m & 1 == 1) { half_m + 1 } else { half_m }
+    let m = rounded
+    if m == 1024 { e = e + 1; m = 0 }
+    if e >= 31 { return (sign << 15) | 0x7C00 }
+    (sign << 15) | (e.to_u64() << 10) | m
+}
+priv fn from_half(bits: u64) -> f64 {
+    let sign = if bits >> 15 == 1 { -1.0 } else { 1.0 }
+    let e = (bits >> 10) & 31
+    let m = (bits & 1023).to_f64()
+    if e == 31 { return if m == 0.0 { sign * std.f64.INFINITY } else { std.f64.NAN } }
+    if e == 0 { sign * m * (2.0f64).pow(-24.0) } else { sign * (1.0 + m / 1024.0) * (2.0f64).pow(e.to_f64() - 15.0) }
+}
+
+// --- Views, copies and filling ---
+
+/// A tensor that reads `x` with the given sizes, steps and start, counted in elements.
+pub fn Graph.as_strided(mut g: Graph, x: Tensor, size: [u64], stride: [i64], storage_offset: i64 = 0) -> Tensor fails { Error } {
+    if size.len() != stride.len() { fail Error.BadArgument { name: "stride" } }
+    let n = g.numel(x)?
+    let hi = storage_offset
+    let lo = storage_offset
+    for i in 0..size.len() {
+        if size[i] == 0 { continue }
+        let reach = stride[i] * (size[i] - 1).to_i64()
+        if reach >= 0 { hi = hi + reach } else { lo = lo + reach }
+    }
+    if lo < 0 || (n > 0 && hi.to_u64() >= n) { fail Error.BadArgument { name: "as_strided" } }
+    strided(mut g, x, size.to_vec(), stride.to_vec(), storage_offset)?
+}
+pub fn Graph.narrow_copy(mut g: Graph, x: Tensor, dim: i64, start: u64, length: u64) -> Tensor fails { Error } {
+    g.contiguous(g.narrow(x, dim, start, length)?)?
+}
+/// Writes `src` into a copy of `x` at the given flat places.
+pub fn Graph.put(mut g: Graph, x: Tensor, index: [u64], src: Tensor, accumulate: bool = false) -> Tensor fails { Error } {
+    let d = dims_of(g, x)?
+    let data = g.values(x)?.to_vec()
+    let v = g.values(src)?
+    if v.len() != index.len() { fail Error.Shape { left: [index.len()], right: [v.len()] } }
+    for i in 0..index.len() {
+        if index[i] >= data.len() { fail Error.BadArgument { name: "index" } }
+        data[index[i]] = if accumulate { data[index[i]] + v[i] } else { v[i] }
+    }
+    g.tensor(data, d)?
+}
+/// `x` with values taken from `values` wherever every index tensor points.
+pub fn Graph.index_put(mut g: Graph, x: Tensor, indices: [Tensor], values: Tensor, accumulate: bool = false) -> Tensor fails { Error } {
+    if indices.is_empty() { fail Error.BadArgument { name: "indices" } }
+    let d = dims_of(g, x)?
+    if indices.len() > d.len() { fail Error.BadArgument { name: "indices" } }
+    let data = g.values(x)?.to_vec()
+    let n = g.numel(indices[0])?
+    for k in 1..indices.len() { if g.numel(indices[k])? != n { fail Error.BadArgument { name: "indices" } } }
+    let vals = g.values(values)?
+    if vals.len() != 1 && vals.len() != n { fail Error.Shape { left: [n], right: [vals.len()] } }
+    let steps = strides_of(d)
+    for i in 0..n {
+        let place: i64 = 0
+        for k in 0..indices.len() {
+            let raw = wide(g.values(indices[k])?[i]).to_i64()
+            let adj = if raw < 0 { raw + d[k].to_i64() } else { raw }
+            if adj < 0 || adj.to_u64() >= d[k] { fail Error.BadArgument { name: "indices" } }
+            place = place + adj * steps[k]
+        }
+        if place < 0 || place.to_u64() >= data.len() { fail Error.BadArgument { name: "indices" } }
+        let take = if vals.len() == 1 { vals[0] } else { vals[i] }
+        data[place.to_u64()] = if accumulate { data[place.to_u64()] + take } else { take }
+    }
+    g.tensor(data, d)?
+}
+/// Combines `src` into `x` at `index` along `dim`.
+pub fn Graph.index_reduce(mut g: Graph, x: Tensor, dim: i64, index: [u64], src: Tensor, how: Reduce = .Mean, include_self: bool = true) -> Tensor fails { Error } {
+    let d = dims_of(g, x)?
+    let k = dim_of(dim, d.len())?
+    let l = lane_of(d, k)
+    let sd = dims_of(g, src)?
+    if sd.len() != d.len() || sd[k] != index.len() { fail Error.Shape { left: move sd, right: move d } }
+    for i in 0..d.len() { if i != k && sd[i] != d[i] { fail Error.Shape { left: sd.clone(), right: d.clone() } } }
+    let data = g.values(x)?.to_vec()
+    let v = g.values(src)?
+    if !include_self {
+        let seen: Vec<bool> = Vec.filled(d[k], false)
+        for t in index {
+            if t >= d[k] { fail Error.BadArgument { name: "index" } }
+            if seen[t] { continue }
+            seen[t] = true
+            for o in 0..l.outer { for i in 0..l.inner {
+                let p = (o * d[k] + t) * l.inner + i
+                data[p] = match how { .Prod => 1.0, .Sum | .Mean | .Amax | .Amin => 0.0 }
+            } }
+        }
+    }
+    let counts: Vec<u64> = Vec.filled(data.len(), if include_self { 1 } else { 0 })
+    for j in 0..index.len() {
+        let t = index[j]
+        if t >= d[k] { fail Error.BadArgument { name: "index" } }
+        for o in 0..l.outer { for i in 0..l.inner {
+            let dest = (o * d[k] + t) * l.inner + i
+            let src_i = (o * index.len() + j) * l.inner + i
+            let a = data[dest]
+            let b = v[src_i]
+            data[dest] = match how {
+                .Prod => a * b,
+                .Sum | .Mean => a + b,
+                .Amin => if counts[dest] == 0 || b < a { b } else { a },
+                .Amax => if counts[dest] == 0 || b > a { b } else { a },
+            }
+            counts[dest] = counts[dest] + 1
+        } }
+    }
+    match how {
+        .Mean => { for p in 0..data.len() { if counts[p] > 0 { data[p] = data[p] / real(counts[p].to_f64()) } } }
+        _ => {}
+    }
+    g.tensor(data, d)?
+}
+/// A copy of `x` with a new size, filled with zeros when it grows and cut short when it shrinks.
+pub fn Graph.resize(mut g: Graph, x: Tensor, shape: [u64]) -> Tensor fails { Error } {
+    let old = g.values(x)?
+    let n = count(shape)
+    let out: Vec<f64> = Vec.filled(n, 0.0)
+    let keep = if old.len() < n { old.len() } else { n }
+    for i in 0..keep { out[i] = old[i] }
+    g.tensor(out, shape.to_vec())?
+}
+pub fn Graph.resize_as(mut g: Graph, x: Tensor, other: Tensor) -> Tensor fails { Error } {
+    let shape = dims_of(g, other)?
+    g.resize(x, shape)?
+}
+/// Overwrites the numbers of `x` with those of `src`. Shapes must match. This is `copy`.
+pub fn Graph.copied(mut g: Graph, x: Tensor, src: Tensor) -> Tensor fails { Error } {
+    let i = at(g, x)?
+    let v = g.values(src)?.to_vec()
+    if v.len() != g.nodes[i].data.len() { fail Error.Shape { left: g.nodes[i].dims.clone(), right: dims_of(g, src)? } }
+    for k in 0..v.len() { g.nodes[i].data[k] = v[k] }
+    x
+}
+pub fn Graph.set(mut g: Graph, x: Tensor, src: Tensor) -> Tensor fails { Error } { g.copied(x, src)? }
+pub fn Graph.is_set_to(g: Graph, x: Tensor, src: Tensor) -> bool fails { Error } {
+    g.shape(x)? == g.shape(src)? && g.values(x)?.to_vec() == g.values(src)?.to_vec()
+}
+pub fn Graph.apply(mut g: Graph, x: Tensor, f: f64 -> f64) -> Tensor fails { Error } {
+    let out: Vec<f64> = [f(v) for v in g.values(x)?]
+    g.tensor(out, dims_of(g, x)?)?
+}
+pub fn Graph.map(mut g: Graph, x: Tensor, y: Tensor, f: (f64, f64) -> f64) -> Tensor fails { Error } {
+    let to = common(dims_of(g, x)?, dims_of(g, y)?)?
+    let p = spread(g.values(x)?, g.shape(x)?, to)
+    let q = spread(g.values(y)?, g.shape(y)?, to)
+    let out: Vec<f64> = [f(p[i], q[i]) for i in 0..p.len()]
+    g.tensor(out, to)?
+}
+pub fn Graph.nonzero_static(mut g: Graph, x: Tensor, size: u64, fill_value: i64 = -1) -> Tensor fails { Error } {
+    let found = g.nonzero(x)?
+    let rank = g.ndim(x)?
+    let out: Vec<f64> = Vec.filled(size * rank, real(fill_value.to_f64()))
+    let take = if found.len() < size { found.len() } else { size }
+    for i in 0..take { for k in 0..rank { out[i * rank + k] = real(found[i][k].to_f64()) } }
+    g.tensor(out, [size, rank])?
+}
+
+// --- Random fills. The generator is the graph's, not PyTorch's. ---
+
+priv fn filled_like(mut g: Graph, x: Tensor, move data: Vec<f64>) -> Tensor fails { Error } {
+    let i = at(g, x)?
+    if data.len() != g.nodes[i].data.len() { fail Error.Shape { left: g.nodes[i].dims.clone(), right: [data.len()] } }
+    for k in 0..data.len() { g.nodes[i].data[k] = data[k] }
+    x
+}
+pub fn Graph.random(mut g: Graph, x: Tensor, from: i64 = 0, to: i64 = 0) -> Tensor fails { Error } {
+    let hi = if to <= from { if from == 0 { 16777216.0 } else { from.to_f64() } } else { to.to_f64() }
+    let lo = from.to_f64()
+    if hi <= lo { fail Error.BadArgument { name: "to" } }
+    let data: Vec<f64> = []
+    for _ in 0..g.numel(x)? { data.push(real((lo + (hi - lo) * g.rng.range_f64(0.0, 1.0)).floor())) }
+    filled_like(mut g, x, move data)?
+}
+pub fn Graph.uniform(mut g: Graph, x: Tensor, from: f64 = 0.0, to: f64 = 1.0) -> Tensor fails { Error } {
+    if to < from { fail Error.BadArgument { name: "to" } }
+    let data: Vec<f64> = []
+    for _ in 0..g.numel(x)? { data.push(real(from + (to - from) * g.rng.range_f64(0.0, 1.0))) }
+    filled_like(mut g, x, move data)?
+}
+pub fn Graph.normal(mut g: Graph, x: Tensor, mean: f64 = 0.0, std: f64 = 1.0) -> Tensor fails { Error } {
+    if std < 0.0 { fail Error.BadArgument { name: "std" } }
+    let data: Vec<f64> = []
+    for _ in 0..g.numel(x)? { data.push(real(mean + std * normal(mut g.rng))) }
+    filled_like(mut g, x, move data)?
+}
+pub fn Graph.cauchy(mut g: Graph, x: Tensor, median: f64 = 0.0, sigma: f64 = 1.0) -> Tensor fails { Error } {
+    if sigma <= 0.0 { fail Error.BadArgument { name: "sigma" } }
+    let data: Vec<f64> = []
+    for _ in 0..g.numel(x)? {
+        let u = g.rng.range_f64(0.0, 1.0)
+        data.push(real(median + sigma * (std.f64.PI * (u - 0.5)).tan()))
+    }
+    filled_like(mut g, x, move data)?
+}
+pub fn Graph.geometric(mut g: Graph, x: Tensor, p: f64) -> Tensor fails { Error } {
+    if p <= 0.0 || p > 1.0 { fail Error.BadArgument { name: "p" } }
+    let data: Vec<f64> = []
+    for _ in 0..g.numel(x)? {
+        let u = 1.0 - g.rng.range_f64(0.0, 1.0)
+        data.push(real((u.ln() / (1.0 - p).ln()).ceil()))
+    }
+    filled_like(mut g, x, move data)?
+}
+pub fn Graph.log_normal(mut g: Graph, x: Tensor, mean: f64 = 1.0, std: f64 = 2.0) -> Tensor fails { Error } {
+    if std < 0.0 { fail Error.BadArgument { name: "std" } }
+    let data: Vec<f64> = []
+    for _ in 0..g.numel(x)? { data.push(real((mean + std * normal(mut g.rng)).exp())) }
+    filled_like(mut g, x, move data)?
+}
+pub fn Graph.exponential(mut g: Graph, x: Tensor, lambd: f64 = 1.0) -> Tensor fails { Error } {
+    if lambd <= 0.0 { fail Error.BadArgument { name: "lambd" } }
+    let data: Vec<f64> = []
+    for _ in 0..g.numel(x)? {
+        let u = 1.0 - g.rng.range_f64(0.0, 1.0)
+        data.push(real(-u.ln() / lambd))
+    }
+    filled_like(mut g, x, move data)?
+}
+
+// --- Bitwise ops on the integer values stored in the floats ---
+
+priv fn as_int(v: f64) -> i64 { wide(v).trunc().to_i64() }
+priv fn bitwise(mut g: Graph, x: Tensor, y: Tensor, f: (i64, i64) -> i64) -> Tensor fails { Error } {
+    let to = common(dims_of(g, x)?, dims_of(g, y)?)?
+    let p = spread(g.values(x)?, g.shape(x)?, to)
+    let q = spread(g.values(y)?, g.shape(y)?, to)
+    let out: Vec<f64> = [real(f(as_int(p[i]), as_int(q[i])).to_f64()) for i in 0..p.len()]
+    g.tensor(out, to)?
+}
+pub fn Graph.bitwise_and(mut g: Graph, x: Tensor, y: Tensor) -> Tensor fails { Error } { bitwise(mut g, x, y) { a, b => a & b }? }
+pub fn Graph.bitwise_or(mut g: Graph, x: Tensor, y: Tensor) -> Tensor fails { Error } { bitwise(mut g, x, y) { a, b => a | b }? }
+pub fn Graph.bitwise_xor(mut g: Graph, x: Tensor, y: Tensor) -> Tensor fails { Error } { bitwise(mut g, x, y) { a, b => a ^ b }? }
+pub fn Graph.bitwise_not(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    let out: Vec<f64> = [real((as_int(v) ^ -1).to_f64()) for v in g.values(x)?]
+    g.tensor(out, dims_of(g, x)?)?
+}
+pub fn Graph.bitwise_left_shift(mut g: Graph, x: Tensor, y: Tensor) -> Tensor fails { Error } {
+    bitwise(mut g, x, y) { a, b => if b < 0 || b >= 64 { 0 } else { a << b } }?
+}
+pub fn Graph.bitwise_right_shift(mut g: Graph, x: Tensor, y: Tensor) -> Tensor fails { Error } {
+    bitwise(mut g, x, y) { a, b => if b < 0 || b >= 64 { if a < 0 { -1 } else { 0 } } else { a >> b } }?
+}
+
+// --- Special functions ---
+
+/// Multivariate log-gamma of order `p`.
+pub fn Graph.mvlgamma(mut g: Graph, x: Tensor, p: u64) -> Tensor fails { Error } {
+    if p < 1 { fail Error.BadArgument { name: "p" } }
+    let d = dims_of(g, x)?
+    let lead = 0.25 * p.to_f64() * (p.to_f64() - 1.0) * std.f64.PI.ln()
+    let out: Vec<f64> = []
+    for v in g.values(x)? {
+        let s = lead
+        for i in 0..p { s = s + log_gamma(wide(v) - 0.5 * i.to_f64()) }
+        out.push(real(s))
+    }
+    g.tensor(out, d)?
+}
+
+/// Householder QR as LAPACK `geqrf`: packed reflectors in `a` and scales in `tau`.
+pub fn Graph.geqrf(mut g: Graph, x: Tensor) -> (Tensor, Tensor) fails { Error } {
+    let d = dims_of(g, x)?
+    if d.len() != 2 { fail Error.BadArgument { name: "x" } }
+    let m = d[0]
+    let n = d[1]
+    let k = std.num.min(m, n)
+    let a: Vec<f64> = [wide(v) for v in g.values(x)?]
+    let tau: Vec<f64> = Vec.filled(k, 0.0)
+    for j in 0..k {
+        let nrm: f64 = 0.0
+        for i in j..m { nrm = nrm.hypot(a[i * n + j]) }
+        if nrm == 0.0 { continue }
+        let alpha = a[j * n + j]
+        let beta = if alpha >= 0.0 { -nrm } else { nrm }
+        tau[j] = (beta - alpha) / beta
+        let v0 = alpha - beta
+        a[j * n + j] = 1.0
+        for i in j + 1..m { a[i * n + j] = a[i * n + j] / v0 }
+        for col in j + 1..n {
+            let dot = a[j * n + col]
+            for i in j + 1..m { dot = dot + a[i * n + j] * a[i * n + col] }
+            dot = dot * tau[j]
+            a[j * n + col] = a[j * n + col] - dot
+            for i in j + 1..m { a[i * n + col] = a[i * n + col] - a[i * n + j] * dot }
+        }
+        a[j * n + j] = beta
+    }
+    let packed: Vec<f64> = [real(v) for v in a]
+    let scales: Vec<f64> = [real(v) for v in tau]
+    (g.tensor(packed, d)?, g.tensor(scales, [k])?)
+}
+
+/// Builds `Q` from a packed `geqrf` result.
+pub fn Graph.orgqr(mut g: Graph, a: Tensor, tau: Tensor) -> Tensor fails { Error } {
+    let d = dims_of(g, a)?
+    if d.len() != 2 { fail Error.BadArgument { name: "a" } }
+    let m = d[0]
+    let n = d[1]
+    let t = g.values(tau)?
+    let k = std.num.min(std.num.min(m, n), t.len())
+    let packed: Vec<f64> = [wide(v) for v in g.values(a)?]
+    let q: Vec<f64> = [if i / std.num.max(k, 1) == i % std.num.max(k, 1) { 1.0 } else { 0.0 } for i in 0..m * k]
+    let col = k
+    while col > 0 {
+        col = col - 1
+        let j = col
+        if wide(t[j]) == 0.0 { continue }
+        for c in j..k {
+            let dot = q[j * k + c]
+            for i in j + 1..m { dot = dot + packed[i * n + j] * q[i * k + c] }
+            dot = dot * wide(t[j])
+            q[j * k + c] = q[j * k + c] - dot
+            for i in j + 1..m { q[i * k + c] = q[i * k + c] - packed[i * n + j] * dot }
+        }
+    }
+    let out: Vec<f64> = [real(v) for v in q]
+    g.tensor(out, [m, k])?
+}
+
+/// Applies the `Q` of a packed `geqrf` to `c` from the left.
+pub fn Graph.ormqr(mut g: Graph, a: Tensor, tau: Tensor, c: Tensor, transpose: bool = false) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    let q = g.orgqr(a, tau)?
+    if transpose { g.matmul(g.t(q)?, c)? } else { g.matmul(q, c)? }
+}
+
+// --- Short-time Fourier transform. Complex values are stored as (real, imag) pairs. ---
+
+priv fn rect_window(n: u64) -> Vec<f64> { [1.0 for _ in 0..n] }
+priv fn dft(re: [f64], im: [f64], inverse: bool) -> (Vec<f64>, Vec<f64>) {
+    let n = re.len()
+    let out_re: Vec<f64> = Vec.filled(n, 0.0)
+    let out_im: Vec<f64> = Vec.filled(n, 0.0)
+    let sign = if inverse { 1.0 } else { -1.0 }
+    for k in 0..n {
+        let sr: f64 = 0.0
+        let si: f64 = 0.0
+        for t in 0..n {
+            let ang = sign * 2.0 * std.f64.PI * k.to_f64() * t.to_f64() / n.to_f64()
+            let c = ang.cos()
+            let s = ang.sin()
+            sr = sr + re[t] * c - im[t] * s
+            si = si + re[t] * s + im[t] * c
+        }
+        if inverse { out_re[k] = sr / n.to_f64(); out_im[k] = si / n.to_f64() }
+        else { out_re[k] = sr; out_im[k] = si }
+    }
+    (move out_re, move out_im)
+}
+priv fn reflect_at(i: i64, n: u64) -> u64 fails { Error } {
+    if n == 0 { fail Error.BadArgument { name: "x" } }
+    if n == 1 { return 0 }
+    let period = (2 * (n - 1)).to_i64()
+    let m = i % period
+    let p = if m < 0 { m + period } else { m }
+    if p < n.to_i64() { p.to_u64() } else { (period - p).to_u64() }
+}
+priv fn pad_reflect(x: [f64], pad: u64) -> Vec<f64> fails { Error } {
+    if pad == 0 { return x.to_vec() }
+    if x.len() < 2 { fail Error.BadArgument { name: "x" } }
+    let n = x.len()
+    let out: Vec<f64> = []
+    for i in 0..pad { out.push(x[reflect_at(pad.to_i64() - i.to_i64(), n)?]) }
+    // The loop above is the reflected left side only if index pad maps to x[pad]... use explicit:
+    out = []
+    for k in 0..pad {
+        let src = (pad - k).to_i64()
+        out.push(x[reflect_at(-src, n)?])
+    }
+    for v in x { out.push(v) }
+    for k in 0..pad { out.push(x[reflect_at(n.to_i64() + k.to_i64(), n)?]) }
+    move out
+}
+
+/// `stft` of a 1-D signal or a batch of them. Shape `[..., bins, frames, 2]`.
+pub fn Graph.stft(
+    mut g: Graph, x: Tensor, n_fft: u64, hop_length: u64 = 0, win_length: u64 = 0,
+    window: Option<Tensor> = .None, center: bool = true, normalized: bool = false, onesided: bool = true,
+) -> Tensor fails { Error } {
+    if n_fft == 0 { fail Error.BadArgument { name: "n_fft" } }
+    let hop = if hop_length == 0 { n_fft / 4 } else { hop_length }
+    if hop == 0 { fail Error.BadArgument { name: "hop_length" } }
+    let win = if win_length == 0 { n_fft } else { win_length }
+    if win > n_fft { fail Error.BadArgument { name: "win_length" } }
+    let d = dims_of(g, x)?
+    if d.is_empty() || d.len() > 2 { fail Error.BadArgument { name: "x" } }
+    let batch = if d.len() == 1 { 1 } else { d[0] }
+    let length = d[d.len() - 1]
+    let w: Vec<f64> = if window is .Some(t) {
+        let wv = g.values(t)?
+        if wv.len() != win { fail Error.BadArgument { name: "window" } }
+        [wide(v) for v in wv]
+    } else { rect_window(win) }
+    let bins = if onesided { n_fft / 2 + 1 } else { n_fft }
+    let v = g.values(x)?
+    let probe = if center { pad_reflect(v[0..length], n_fft / 2)? } else { v[0..length].to_vec() }
+    if probe.len() < n_fft { fail Error.BadArgument { name: "n_fft" } }
+    let frames = 1 + (probe.len() - n_fft) / hop
+    let spec: Vec<f64> = Vec.filled(batch * bins * frames * 2, 0.0)
+    for b in 0..batch {
+        let signal = v[b * length..(b + 1) * length]
+        let padded = if center { pad_reflect(signal, n_fft / 2)? } else { signal.to_vec() }
+        if padded.len() < n_fft { fail Error.BadArgument { name: "n_fft" } }
+        if 1 + (padded.len() - n_fft) / hop != frames { fail Error.BadArgument { name: "x" } }
+        for f in 0..frames {
+            let re: Vec<f64> = Vec.filled(n_fft, 0.0)
+            let im: Vec<f64> = Vec.filled(n_fft, 0.0)
+            let start = f * hop
+            for i in 0..win { re[i] = wide(padded[start + i]) * w[i] }
+            let (fr, fi) = dft(re, im, false)
+            for k in 0..bins {
+                let scale = if normalized { 1.0 / n_fft.to_f64().sqrt() } else { 1.0 }
+                let p = ((b * bins + k) * frames + f) * 2
+                spec[p] = real(fr[k] * scale)
+                spec[p + 1] = real(fi[k] * scale)
+            }
+        }
+    }
+    let shape: Vec<u64> = if d.len() == 1 { [bins, frames, 2] } else { [batch, bins, frames, 2] }
+    g.tensor(spec, shape)?
+}
+
+/// Inverse of `stft`. `length` is the original length when it is known.
+pub fn Graph.istft(
+    mut g: Graph, x: Tensor, n_fft: u64, hop_length: u64 = 0, win_length: u64 = 0,
+    window: Option<Tensor> = .None, center: bool = true, normalized: bool = false, onesided: bool = true,
+    length: Option<u64> = .None,
+) -> Tensor fails { Error } {
+    if n_fft == 0 { fail Error.BadArgument { name: "n_fft" } }
+    let hop = if hop_length == 0 { n_fft / 4 } else { hop_length }
+    if hop == 0 { fail Error.BadArgument { name: "hop_length" } }
+    let win = if win_length == 0 { n_fft } else { win_length }
+    let d = dims_of(g, x)?
+    if d.len() < 3 || d[d.len() - 1] != 2 { fail Error.BadArgument { name: "x" } }
+    let bins = d[d.len() - 3]
+    let frames = d[d.len() - 2]
+    if frames == 0 { fail Error.BadArgument { name: "x" } }
+    let batch = if d.len() == 3 { 1 } else { count(d[0..d.len() - 3]) }
+    let w: Vec<f64> = if window is .Some(t) {
+        let wv = g.values(t)?
+        if wv.len() != win { fail Error.BadArgument { name: "window" } }
+        [wide(v) for v in wv]
+    } else { rect_window(win) }
+    let expect = if onesided { n_fft / 2 + 1 } else { n_fft }
+    if bins != expect { fail Error.BadArgument { name: "n_fft" } }
+    let v = g.values(x)?
+    let padded_len = n_fft + hop * (frames - 1)
+    let cut = if center { n_fft / 2 } else { 0 }
+    let avail = if padded_len > 2 * cut { padded_len - 2 * cut } else { 0 }
+    let out_len = if length is .Some(n) { n } else { avail }
+    let out_all: Vec<f64> = []
+    for b in 0..batch {
+        let acc: Vec<f64> = Vec.filled(padded_len, 0.0)
+        let den: Vec<f64> = Vec.filled(padded_len, 0.0)
+        for f in 0..frames {
+            let re: Vec<f64> = Vec.filled(n_fft, 0.0)
+            let im: Vec<f64> = Vec.filled(n_fft, 0.0)
+            for k in 0..bins {
+                let p = ((b * bins + k) * frames + f) * 2
+                let scale = if normalized { n_fft.to_f64().sqrt() } else { 1.0 }
+                re[k] = wide(v[p]) * scale
+                im[k] = wide(v[p + 1]) * scale
+            }
+            if onesided {
+                for k in 1..n_fft / 2 {
+                    re[n_fft - k] = re[k]
+                    im[n_fft - k] = -im[k]
+                }
+            }
+            let (tr, _) = dft(re, im, true)
+            let start = f * hop
+            for i in 0..win {
+                acc[start + i] = acc[start + i] + tr[i] * w[i]
+                den[start + i] = den[start + i] + w[i] * w[i]
+            }
+        }
+        for i in 0..padded_len { if den[i] > 1e-12 { acc[i] = acc[i] / den[i] } }
+        for i in 0..out_len {
+            let src = cut + i
+            out_all.push(real(if src < padded_len { acc[src] } else { 0.0 }))
+        }
+    }
+    let shape: Vec<u64> = if d.len() == 3 { [out_len] } else { [batch, out_len] }
+    g.tensor(out_all, shape)?
+}
+
+// --- Sparse COO, stored as dense tensors of indices and values ---
+
+pub struct Sparse { pub indices: Tensor, pub values: Tensor, pub dims: Vec<u64> }
+pub fn Graph.to_sparse(mut g: Graph, x: Tensor) -> Sparse fails { Error } {
+    let d = dims_of(g, x)?
+    let found = g.nonzero(x)?
+    let nnz = found.len()
+    let rank = d.len()
+    let idx: Vec<f64> = Vec.filled(rank * nnz, 0.0)
+    let vals: Vec<f64> = []
+    let data = g.values(x)?
+    let steps = strides_of(d)
+    for n in 0..nnz {
+        let place = found[n]
+        let p: i64 = 0
+        for k in 0..rank { idx[k * nnz + n] = real(place[k].to_f64()); p = p + place[k].to_i64() * steps[k] }
+        vals.push(data[p.to_u64()])
+    }
+    Sparse { indices: g.tensor(idx, [rank, nnz])?, values: g.tensor(vals, [nnz])?, dims: move d }
+}
+pub fn Graph.to_sparse_coo(mut g: Graph, x: Tensor) -> Sparse fails { Error } { g.to_sparse(x)? }
+pub fn Graph.to_dense(mut g: Graph, s: Sparse) -> Tensor fails { Error } {
+    let out = g.zeros(s.dims)
+    let nnz = g.numel(s.values)?
+    let rank = s.dims.len()
+    let idx = g.values(s.indices)?
+    let vals = g.values(s.values)?
+    if g.shape(s.indices)? != [rank, nnz] { fail Error.BadArgument { name: "indices" } }
+    let steps = strides_of(s.dims)
+    let data = g.values(out)?.to_vec()
+    for i in 0..nnz {
+        let p: i64 = 0
+        for k in 0..rank { p = p + wide(idx[k * nnz + i]).to_i64() * steps[k] }
+        if p < 0 || p.to_u64() >= data.len() { fail Error.BadArgument { name: "indices" } }
+        data[p.to_u64()] = data[p.to_u64()] + vals[i]
+    }
+    g.tensor(data, s.dims)?
+}
+pub fn Sparse.to_dense(s: Sparse, mut g: Graph) -> Tensor fails { Error } { g.to_dense(s)? }
+pub fn Graph.sparse_mask(mut g: Graph, x: Tensor, mask: Sparse) -> Sparse fails { Error } {
+    let dense = g.to_dense(mask)?
+    let kept = g.mul(x, g.bool(dense)?)?
+    g.to_sparse(kept)?
+}
+pub fn Graph.to_sparse_csr(mut g: Graph, x: Tensor) -> Sparse fails { Error } { g.to_sparse(x)? }
+pub fn Graph.to_sparse_csc(mut g: Graph, x: Tensor) -> Sparse fails { Error } { g.to_sparse(x)? }
+pub fn Graph.to_sparse_bsr(mut g: Graph, x: Tensor) -> Sparse fails { Error } { g.to_sparse(x)? }
+pub fn Graph.to_sparse_bsc(mut g: Graph, x: Tensor) -> Sparse fails { Error } { g.to_sparse(x)? }
+pub fn Graph.sspaddmm(mut g: Graph, x: Tensor, a: Sparse, b: Tensor, beta: f64 = 1.0, alpha: f64 = 1.0) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    let dense = g.to_dense(a)?
+    let prod = g.matmul(dense, b)?
+    let left = g.mul_scalar(x, beta)?
+    let right = g.mul_scalar(prod, alpha)?
+    g.add(left, right)?
+}
+pub fn Graph.smm(mut g: Graph, a: Sparse, b: Tensor) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    g.matmul(g.to_dense(a)?, b)?
+}
+pub fn Graph.to_mkldnn(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.cloned(x)? }
+
+// --- nn layers that wrap existing ops ---
+
+@derive(Copy)
+pub struct BCELoss { pub reduction: Reduction = .Mean }
+pub fn BCELoss.forward(l: BCELoss, mut g: Graph, x: Tensor, target: Tensor) -> Tensor fails { Error } { g.binary_cross_entropy(x, target, .None, l.reduction)? }
+@derive(Copy)
+pub struct BCEWithLogitsLoss { pub reduction: Reduction = .Mean }
+pub fn BCEWithLogitsLoss.forward(l: BCEWithLogitsLoss, mut g: Graph, x: Tensor, target: Tensor) -> Tensor fails { Error } {
+    g.binary_cross_entropy_with_logits(x, target, .None, .None, l.reduction)?
+}
+@derive(Copy)
+pub struct CrossEntropyLoss { pub ignore_index: i64 = -100, pub label_smoothing: f64 = 0.0, pub reduction: Reduction = .Mean }
+pub fn CrossEntropyLoss.forward(l: CrossEntropyLoss, mut g: Graph, x: Tensor, target: [u64]) -> Tensor fails { Error } {
+    let ignore: Option<u64> = if l.ignore_index < 0 { .None } else { .Some(l.ignore_index.to_u64()) }
+    g.cross_entropy(x, target, .None, ignore, l.label_smoothing, l.reduction)?
+}
+@derive(Copy)
+pub struct KLDivLoss { pub reduction: Reduction = .Mean, pub log_target: bool = false }
+pub fn KLDivLoss.forward(l: KLDivLoss, mut g: Graph, x: Tensor, target: Tensor) -> Tensor fails { Error } { g.kl_div(x, target, l.log_target, l.reduction)? }
+
+pub struct ConstantPad { pub pad: Vec<(i64, i64)>, pub value: f64 = 0.0 }
+pub fn ConstantPad.forward(l: ConstantPad, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.pad(x, l.pad, .Constant, l.value)? }
+pub struct ReflectionPad { pub pad: Vec<(i64, i64)> }
+pub fn ReflectionPad.forward(l: ReflectionPad, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.pad(x, l.pad, .Reflect)? }
+pub struct ReplicationPad { pub pad: Vec<(i64, i64)> }
+pub fn ReplicationPad.forward(l: ReplicationPad, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.pad(x, l.pad, .Replicate)? }
+pub struct CircularPad { pub pad: Vec<(i64, i64)> }
+pub fn CircularPad.forward(l: CircularPad, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.pad(x, l.pad, .Circular)? }
+pub struct ZeroPad { pub pad: Vec<(i64, i64)> }
+pub fn ZeroPad.forward(l: ZeroPad, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.pad(x, l.pad, .Constant, 0.0)? }
+
+pub struct Upsample { pub size: Vec<u64>, pub mode: Interpolation = .Nearest, pub align_corners: bool = false }
+pub fn Upsample.forward(l: Upsample, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.interpolate(x, l.size, l.mode, l.align_corners)? }
+pub struct UpsamplingNearest { pub size: Vec<u64> }
+pub fn UpsamplingNearest.forward(l: UpsamplingNearest, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.interpolate(x, l.size, .Nearest)? }
+pub struct UpsamplingBilinear { pub size: Vec<u64>, pub align_corners: bool = true }
+pub fn UpsamplingBilinear.forward(l: UpsamplingBilinear, mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.interpolate(x, l.size, .Linear, l.align_corners)? }
+
+/// CPU stand-in for `nn.Module`: a name and whether layers should train.
+pub struct Module { pub name: str, pub training: bool = true }
+pub fn Module.new(name: str) -> Module { Module { name: name.clone(), training: true } }
+/// CPU stand-in for `DataParallel`: one process, so the wrapped stack runs once.
+pub struct DataParallel { pub net: Sequential }
+pub fn DataParallel.forward(l: DataParallel, mut g: Graph, x: Tensor) -> Tensor needs { blas.Blas } fails { Error, blas.Error } { l.net.forward(mut g, x)? }
+/// `SyncBatchNorm` on one CPU process is ordinary batch norm.
+pub struct SyncBatchNorm { pub inner: BatchNorm }
+pub fn SyncBatchNorm.new(mut g: Graph, name: str, num_features: u64, eps: f64 = 1e-5, momentum: f64 = 0.1, affine: bool = true) -> SyncBatchNorm fails { Error } {
+    SyncBatchNorm { inner: BatchNorm.new(mut g, name, num_features, eps, momentum, affine)? }
+}
+pub fn SyncBatchNorm.forward(l: SyncBatchNorm, mut g: Graph, x: Tensor) -> Tensor fails { Error } { l.inner.forward(mut g, x)? }
+pub struct RNNBase { pub inner: Recurrent }
+pub fn RNNBase.forward(l: RNNBase, mut g: Graph, x: Tensor, start: Option<State> = .None) -> (Tensor, State) needs { blas.Blas } fails { Error, blas.Error } {
+    l.inner.forward(mut g, x, start)?
+}
+
+pub struct FactoryKwargs { pub dtype: str, pub device: str }
+pub fn factory_kwargs() -> FactoryKwargs { FactoryKwargs { dtype: "float32", device: "cpu" } }
+
+@derive(Copy, std.Eq, std.Show)
+pub struct LinearCrossEntropyOptions { pub ignore_index: i64 = -100, pub label_smoothing: f64 = 0.0, pub reduction: Reduction = .Mean }
+pub struct LinearCrossEntropyLoss { pub weight: Tensor, pub bias: Option<Tensor>, pub how: LinearCrossEntropyOptions }
+pub fn LinearCrossEntropyLoss.new(mut g: Graph, name: str, in_features: u64, n_classes: u64, bias: bool = true, how: LinearCrossEntropyOptions = LinearCrossEntropyOptions {}) -> LinearCrossEntropyLoss fails { Error } {
+    let layer = Linear.new(mut g, name, in_features, n_classes, bias)?
+    LinearCrossEntropyLoss { weight: layer.weight, bias: layer.bias, how }
+}
+pub fn LinearCrossEntropyLoss.forward(l: LinearCrossEntropyLoss, mut g: Graph, x: Tensor, target: [u64]) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    let scores = g.linear(x, l.weight, l.bias)?
+    let ignore: Option<u64> = if l.how.ignore_index < 0 { .None } else { .Some(l.how.ignore_index.to_u64()) }
+    g.cross_entropy(scores, target, .None, ignore, l.how.label_smoothing, l.how.reduction)?
+}
+
+priv fn keep(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    let vals = g.values(x)?.to_vec()
+    let dims = dims_of(g, x)?
+    g.tensor(vals, dims)?
+}
+
+/// `LazyLinear`: weights appear on the first forward pass, from the last dimension of `x`.
+pub struct LazyLinear { pub name: str, pub out_features: u64, pub bias: bool = true, pub layer: Option<Linear> = .None }
+pub fn LazyLinear.new(name: str, out_features: u64, bias: bool = true) -> LazyLinear {
+    LazyLinear { name: name.clone(), out_features, bias, layer: .None }
+}
+pub fn LazyLinear.forward(mut l: LazyLinear, mut g: Graph, x: Tensor) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    let live = if l.layer is .None {
+        let d = dims_of(g, x)?
+        if d.is_empty() { fail Error.BadArgument { name: "x" } }
+        let saved = keep(mut g, x)?
+        l.layer = .Some(Linear.new(mut g, l.name, d[d.len() - 1], l.out_features, l.bias)?)
+        saved
+    } else { x }
+    let .Some(layer) = l.layer else { fail Error.BadArgument { name: "layer" } }
+    layer.forward(mut g, live)?
+}
+
+pub struct LazyConv { pub name: str, pub out_channels: u64, pub kernel: Vec<u64>, pub how: Conv = Conv {}, pub bias: bool = true, pub layer: Option<ConvLayer> = .None }
+pub fn LazyConv.forward(mut l: LazyConv, mut g: Graph, x: Tensor) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    let live = if l.layer is .None {
+        let d = dims_of(g, x)?
+        if d.len() < 2 { fail Error.BadArgument { name: "x" } }
+        let saved = keep(mut g, x)?
+        l.layer = .Some(ConvLayer.new(mut g, l.name, d[1], l.out_channels, l.kernel, l.how.clone(), l.bias)?)
+        saved
+    } else { x }
+    let .Some(layer) = l.layer else { fail Error.BadArgument { name: "layer" } }
+    layer.forward(mut g, live)?
+}
+pub struct LazyConvTranspose { pub name: str, pub out_channels: u64, pub kernel: Vec<u64>, pub how: Conv = Conv {}, pub output_padding: Vec<u64> = [0], pub bias: bool = true, pub layer: Option<ConvTransposeLayer> = .None }
+pub fn LazyConvTranspose.forward(mut l: LazyConvTranspose, mut g: Graph, x: Tensor) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    let live = if l.layer is .None {
+        let d = dims_of(g, x)?
+        if d.len() < 2 { fail Error.BadArgument { name: "x" } }
+        let saved = keep(mut g, x)?
+        l.layer = .Some(ConvTransposeLayer.new(mut g, l.name, d[1], l.out_channels, l.kernel, l.how.clone(), l.output_padding.clone(), l.bias)?)
+        saved
+    } else { x }
+    let .Some(layer) = l.layer else { fail Error.BadArgument { name: "layer" } }
+    layer.forward(mut g, live)?
+}
+pub struct LazyBatchNorm { pub name: str, pub eps: f64 = 1e-5, pub momentum: f64 = 0.1, pub affine: bool = true, pub layer: Option<BatchNorm> = .None }
+pub fn LazyBatchNorm.forward(mut l: LazyBatchNorm, mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    let live = if l.layer is .None {
+        let d = dims_of(g, x)?
+        if d.len() < 2 { fail Error.BadArgument { name: "x" } }
+        let saved = keep(mut g, x)?
+        l.layer = .Some(BatchNorm.new(mut g, l.name, d[1], l.eps, l.momentum, l.affine)?)
+        saved
+    } else { x }
+    let .Some(layer) = l.layer else { fail Error.BadArgument { name: "layer" } }
+    layer.forward(mut g, live)?
+}
+pub struct LazyInstanceNorm { pub name: str, pub eps: f64 = 1e-5, pub affine: bool = false, pub weight: Option<Tensor> = .None, pub bias: Option<Tensor> = .None, pub ready: bool = false }
+pub fn LazyInstanceNorm.forward(mut l: LazyInstanceNorm, mut g: Graph, x: Tensor) -> Tensor fails { Error } {
+    let live = if !l.ready {
+        let d = dims_of(g, x)?
+        if d.len() < 2 { fail Error.BadArgument { name: "x" } }
+        let saved = keep(mut g, x)?
+        if l.affine {
+            let ones: Vec<f64> = Vec.filled(d[1], 1.0)
+            let zeros: Vec<f64> = Vec.filled(d[1], 0.0)
+            l.weight = .Some(g.parameter("${l.name}.weight", move ones, [d[1]], true)?)
+            l.bias = .Some(g.parameter("${l.name}.bias", move zeros, [d[1]], true)?)
+        }
+        l.ready = true
+        saved
+    } else { x }
+    g.instance_norm(live, l.weight, l.bias, l.eps)?
+}
+
+/// Adaptive log-softmax: a short list of frequent classes and clusters of the rest.
+pub struct AdaptiveLogSoftmaxWithLoss {
+    pub in_features: u64, pub n_classes: u64, pub cutoffs: Vec<u64>, pub div_value: f64,
+    pub head: Linear, pub tails: Vec<Linear>,
+}
+pub fn AdaptiveLogSoftmaxWithLoss.new(mut g: Graph, name: str, in_features: u64, n_classes: u64, cutoffs: [u64], div_value: f64 = 4.0) -> AdaptiveLogSoftmaxWithLoss fails { Error } {
+    if cutoffs.is_empty() || n_classes == 0 || in_features == 0 { fail Error.BadArgument { name: "n_classes" } }
+    if cutoffs[0] == 0 || cutoffs[cutoffs.len() - 1] >= n_classes { fail Error.BadArgument { name: "cutoffs" } }
+    for i in 1..cutoffs.len() { if cutoffs[i] <= cutoffs[i - 1] { fail Error.BadArgument { name: "cutoffs" } } }
+    let cuts = cutoffs.to_vec()
+    cuts.push(n_classes)
+    let n_clusters = cuts.len() - 1
+    let head = Linear.new(mut g, "$name.head", in_features, cuts[0] + n_clusters)?
+    let tails: Vec<Linear> = []
+    for i in 0..n_clusters { tails.push(Linear.new(mut g, "$name.tail.$i", in_features, cuts[i + 1] - cuts[i])?) }
+    AdaptiveLogSoftmaxWithLoss { in_features, n_classes, cutoffs: move cuts, div_value, head, tails: move tails }
+}
+pub fn AdaptiveLogSoftmaxWithLoss.log_prob(l: AdaptiveLogSoftmaxWithLoss, mut g: Graph, x: Tensor) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    let head = l.head.forward(mut g, x)?
+    let log_head = g.log_softmax(head, -1)?
+    let d = dims_of(g, x)?
+    if d.is_empty() { fail Error.BadArgument { name: "x" } }
+    let short = l.cutoffs[0]
+    let n_clusters = l.tails.len()
+    let batch = count(d[0..d.len() - 1])
+    let out: Vec<f64> = Vec.filled(batch * l.n_classes, 0.0)
+    let hv = g.values(log_head)?.to_vec()
+    let hd = dims_of(g, log_head)?
+    let head_dim = hd[hd.len() - 1]
+    for b in 0..batch { for c in 0..short { out[b * l.n_classes + c] = hv[b * head_dim + c] } }
+    for k in 0..n_clusters {
+        let tail = l.tails[k].forward(mut g, x)?
+        let log_tail = g.log_softmax(tail, -1)?
+        let tv = g.values(log_tail)?
+        let cluster = l.cutoffs[k + 1] - l.cutoffs[k]
+        for b in 0..batch {
+            let cluster_log = hv[b * head_dim + short + k]
+            for j in 0..cluster { out[b * l.n_classes + l.cutoffs[k] + j] = cluster_log + tv[b * cluster + j] }
+        }
+    }
+    let shape = d
+    shape[shape.len() - 1] = l.n_classes
+    g.tensor(out, shape)?
+}
+pub fn AdaptiveLogSoftmaxWithLoss.forward(l: AdaptiveLogSoftmaxWithLoss, mut g: Graph, x: Tensor, target: [u64]) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {
+    g.nll_loss(AdaptiveLogSoftmaxWithLoss.log_prob(l, mut g, x)?, target)?
+}

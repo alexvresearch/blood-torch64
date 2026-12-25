@@ -29,40 +29,74 @@ priv const PI: f64 = 3.141592653589793
 @inline(always) priv fn normal_height(x: f64) -> f64 { 0.3989422804014327 * (-0.5 * x * x).exp() }
 
 priv fn unary(f: Unary, x: [f64]) -> Vec<f64> {
+    let n = x.len()
+    let out: Vec<f64> = Vec.filled(n, 0.0)
     match f {
-        .Neg => [-v for v in x], .Abs => [v.abs() for v in x], .Exp => [v.exp() for v in x], .Exp2 => [v.exp2() for v in x], .Expm1 => [v.expm1() for v in x],
-        .Log => [v.ln() for v in x], .Log2 => [v.log2() for v in x], .Log10 => [v.log10() for v in x], .Log1p => [v.log1p() for v in x],
-        .Sqrt | .Root => [v.sqrt() for v in x], .Rsqrt => [1.0 / v.sqrt() for v in x], .Square => [v * v for v in x], .Reciprocal => [1.0 / v for v in x],
-        .Sin => [v.sin() for v in x], .Cos => [v.cos() for v in x], .Tan => [v.tan() for v in x], .Asin => [v.asin() for v in x], .Acos => [v.acos() for v in x], .Atan => [v.atan() for v in x],
-        .Sinh => [v.sinh() for v in x], .Cosh => [v.cosh() for v in x], .Tanh => [v.tanh() for v in x],
-        .Asinh => [signum(v) * (v.abs() + (v * v) / (1.0 + (v * v + 1.0).sqrt())).log1p() for v in x],
-        .Acosh => [(v + ((v - 1.0) * (v + 1.0)).sqrt()).ln() for v in x],
-        .Atanh => [0.5 * (2.0 * v / (1.0 - v)).log1p() for v in x],
-        .Sinc => [if v == 0.0 { 1.0 } else { (PI * v).sin() / (PI * v) } for v in x],
-        .Sigmoid => [sigmoid(v) for v in x], .LogSigmoid => [-softplus(-v) for v in x],
-        .Relu => [if v > 0.0 { v } else if v == v { 0.0 } else { v } for v in x],
-        .Relu6 => [if v < 0.0 { 0.0 } else if v > 6.0 { 6.0 } else { v } for v in x],
-        .Selu => [SELU_SCALE * (if v > 0.0 { v } else { SELU_ALPHA * v.expm1() }) for v in x],
-        .Gelu => [v * normal_below(v) for v in x],
-        .GeluTanh => [0.5 * v * (1.0 + (ROOT_2_OVER_PI * (v + 0.044715 * v * v * v)).tanh()) for v in x],
-        .Silu => [v * sigmoid(v) for v in x], .Mish => [v * softplus(v).tanh() for v in x],
-        .Softsign => [v / (1.0 + v.abs()) for v in x], .Tanhshrink => [v - v.tanh() for v in x],
-        .Hardsigmoid => [if v <= -3.0 { 0.0 } else if v >= 3.0 { 1.0 } else { v / 6.0 + 0.5 } for v in x],
-        .Hardswish => [if v <= -3.0 { 0.0 } else if v >= 3.0 { v } else { v * (v + 3.0) / 6.0 } for v in x],
-        .Erf => [v.erf() for v in x], .Erfc => [v.erfc() for v in x],
-        .Floor => [v.floor() for v in x], .Ceil => [v.ceil() for v in x], .Round => [v.round_ties_even() for v in x], .Trunc => [v.trunc() for v in x],
-        .Sign => [signum(v) for v in x], .Frac => [v - v.trunc() for v in x], .Logit => [(v / (1.0 - v)).ln() for v in x],
-        .Lgamma => [real(log_gamma(wide(v))) for v in x], .Digamma => [real(psi(wide(v))) for v in x], .Erfinv => [real(erf_inverse(wide(v))) for v in x],
-        .Scale(k) => [v * k for v in x], .Shift(k) => [v + k for v in x], .Pow(p) => [power(v, p) for v in x],
-        .LeakyRelu(k) => [if v > 0.0 { v } else { k * v } for v in x],
-        .Elu(k) => [if v > 0.0 { v } else { k * v.expm1() } for v in x], .Celu(k) => [if v > 0.0 { v } else { k * (v / k).expm1() } for v in x],
-        .Softshrink(k) => [if v > k { v - k } else if v < -k { v + k } else { 0.0 } for v in x],
-        .Hardshrink(k) => [if v >= -k && v <= k { 0.0 } else { v } for v in x],
-        .Clamp(lo, hi) => [if v < lo { lo } else if v > hi { hi } else { v } for v in x],
-        .Hardtanh(lo, hi) => [if v < lo { lo } else if v > hi { hi } else { v } for v in x],
-        .Softplus(b, t) => [if v * b > t { v } else { softplus(v * b) / b } for v in x],
-        .Threshold(t, to) => [if v > t { v } else { to } for v in x],
+        .Neg => { for i in 0..n { out[i] = -x[i] } }
+        .Abs => { for i in 0..n { out[i] = x[i].abs() } }
+        .Exp => { for i in 0..n { out[i] = x[i].exp() } }
+        .Exp2 => { for i in 0..n { out[i] = x[i].exp2() } }
+        .Expm1 => { for i in 0..n { out[i] = x[i].expm1() } }
+        .Log => { for i in 0..n { out[i] = x[i].ln() } }
+        .Log2 => { for i in 0..n { out[i] = x[i].log2() } }
+        .Log10 => { for i in 0..n { out[i] = x[i].log10() } }
+        .Log1p => { for i in 0..n { out[i] = x[i].log1p() } }
+        .Sqrt | .Root => { for i in 0..n { out[i] = x[i].sqrt() } }
+        .Rsqrt => { for i in 0..n { out[i] = 1.0 / x[i].sqrt() } }
+        .Square => { for i in 0..n { out[i] = x[i] * x[i] } }
+        .Reciprocal => { for i in 0..n { out[i] = 1.0 / x[i] } }
+        .Sin => { for i in 0..n { out[i] = x[i].sin() } }
+        .Cos => { for i in 0..n { out[i] = x[i].cos() } }
+        .Tan => { for i in 0..n { out[i] = x[i].tan() } }
+        .Asin => { for i in 0..n { out[i] = x[i].asin() } }
+        .Acos => { for i in 0..n { out[i] = x[i].acos() } }
+        .Atan => { for i in 0..n { out[i] = x[i].atan() } }
+        .Sinh => { for i in 0..n { out[i] = x[i].sinh() } }
+        .Cosh => { for i in 0..n { out[i] = x[i].cosh() } }
+        .Tanh => { for i in 0..n { out[i] = x[i].tanh() } }
+        .Asinh => { for i in 0..n { let v = x[i]; out[i] = signum(v) * (v.abs() + (v * v) / (1.0 + (v * v + 1.0).sqrt())).log1p() } }
+        .Acosh => { for i in 0..n { let v = x[i]; out[i] = (v + ((v - 1.0) * (v + 1.0)).sqrt()).ln() } }
+        .Atanh => { for i in 0..n { let v = x[i]; out[i] = 0.5 * (2.0 * v / (1.0 - v)).log1p() } }
+        .Sinc => { for i in 0..n { let v = x[i]; out[i] = if v == 0.0 { 1.0 } else { (PI * v).sin() / (PI * v) } } }
+        .Sigmoid => { for i in 0..n { out[i] = sigmoid(x[i]) } }
+        .LogSigmoid => { for i in 0..n { out[i] = -softplus(-x[i]) } }
+        .Relu => { for i in 0..n { let v = x[i]; out[i] = if v > 0.0 { v } else if v == v { 0.0 } else { v } } }
+        .Relu6 => { for i in 0..n { let v = x[i]; out[i] = if v < 0.0 { 0.0 } else if v > 6.0 { 6.0 } else { v } } }
+        .Selu => { for i in 0..n { let v = x[i]; out[i] = SELU_SCALE * (if v > 0.0 { v } else { SELU_ALPHA * v.expm1() }) } }
+        .Gelu => { for i in 0..n { out[i] = x[i] * normal_below(x[i]) } }
+        .GeluTanh => { for i in 0..n { let v = x[i]; out[i] = 0.5 * v * (1.0 + (ROOT_2_OVER_PI * (v + 0.044715 * v * v * v)).tanh()) } }
+        .Silu => { for i in 0..n { out[i] = x[i] * sigmoid(x[i]) } }
+        .Mish => { for i in 0..n { out[i] = x[i] * softplus(x[i]).tanh() } }
+        .Softsign => { for i in 0..n { out[i] = x[i] / (1.0 + x[i].abs()) } }
+        .Tanhshrink => { for i in 0..n { out[i] = x[i] - x[i].tanh() } }
+        .Hardsigmoid => { for i in 0..n { let v = x[i]; out[i] = if v <= -3.0 { 0.0 } else if v >= 3.0 { 1.0 } else { v / 6.0 + 0.5 } } }
+        .Hardswish => { for i in 0..n { let v = x[i]; out[i] = if v <= -3.0 { 0.0 } else if v >= 3.0 { v } else { v * (v + 3.0) / 6.0 } } }
+        .Erf => { for i in 0..n { out[i] = x[i].erf() } }
+        .Erfc => { for i in 0..n { out[i] = x[i].erfc() } }
+        .Floor => { for i in 0..n { out[i] = x[i].floor() } }
+        .Ceil => { for i in 0..n { out[i] = x[i].ceil() } }
+        .Round => { for i in 0..n { out[i] = x[i].round_ties_even() } }
+        .Trunc => { for i in 0..n { out[i] = x[i].trunc() } }
+        .Sign => { for i in 0..n { out[i] = signum(x[i]) } }
+        .Frac => { for i in 0..n { out[i] = x[i] - x[i].trunc() } }
+        .Logit => { for i in 0..n { out[i] = (x[i] / (1.0 - x[i])).ln() } }
+        .Lgamma => { for i in 0..n { out[i] = real(log_gamma(wide(x[i]))) } }
+        .Digamma => { for i in 0..n { out[i] = real(psi(wide(x[i]))) } }
+        .Erfinv => { for i in 0..n { out[i] = real(erf_inverse(wide(x[i]))) } }
+        .Scale(k) => { for i in 0..n { out[i] = x[i] * k } }
+        .Shift(k) => { for i in 0..n { out[i] = x[i] + k } }
+        .Pow(p) => { for i in 0..n { out[i] = power(x[i], p) } }
+        .LeakyRelu(k) => { for i in 0..n { let v = x[i]; out[i] = if v > 0.0 { v } else { k * v } } }
+        .Elu(k) => { for i in 0..n { let v = x[i]; out[i] = if v > 0.0 { v } else { k * v.expm1() } } }
+        .Celu(k) => { for i in 0..n { let v = x[i]; out[i] = if v > 0.0 { v } else { k * (v / k).expm1() } } }
+        .Softshrink(k) => { for i in 0..n { let v = x[i]; out[i] = if v > k { v - k } else if v < -k { v + k } else { 0.0 } } }
+        .Hardshrink(k) => { for i in 0..n { let v = x[i]; out[i] = if v >= -k && v <= k { 0.0 } else { v } } }
+        .Clamp(lo, hi) => { for i in 0..n { let v = x[i]; out[i] = if v < lo { lo } else if v > hi { hi } else { v } } }
+        .Hardtanh(lo, hi) => { for i in 0..n { let v = x[i]; out[i] = if v < lo { lo } else if v > hi { hi } else { v } } }
+        .Softplus(b, t) => { for i in 0..n { let v = x[i]; out[i] = if v * b > t { v } else { softplus(v * b) / b } } }
+        .Threshold(t, to) => { for i in 0..n { let v = x[i]; out[i] = if v > t { v } else { to } } }
     }
+    move out
 }
 @inline(always) priv fn power(x: f64, p: f64) -> f64 {
     if p == 2.0 { return x * x }
@@ -74,37 +108,69 @@ priv fn unary(f: Unary, x: [f64]) -> Vec<f64> {
 /// The gradient of the input, from the input `x`, the output `z` and the output's gradient `d`.
 priv fn unary_slope(f: Unary, x: [f64], z: [f64], d: [f64]) -> Vec<f64> {
     let n = x.len()
+    let out: Vec<f64> = Vec.filled(n, 0.0)
     match f {
-        .Neg => [-v for v in d], .Abs => [d[i] * (if x[i] > 0.0 { 1.0 } else if x[i] < 0.0 { -1.0 } else { 0.0 }) for i in 0..n],
-        .Exp => [d[i] * z[i] for i in 0..n], .Exp2 => [d[i] * z[i] * 0.6931471805599453 for i in 0..n], .Expm1 => [d[i] * (z[i] + 1.0) for i in 0..n],
-        .Log => [d[i] / x[i] for i in 0..n], .Log2 => [d[i] / (x[i] * 0.6931471805599453) for i in 0..n], .Log10 => [d[i] / (x[i] * 2.302585092994046) for i in 0..n], .Log1p => [d[i] / (x[i] + 1.0) for i in 0..n],
-        .Sqrt => [d[i] / (2.0 * z[i]) for i in 0..n], .Root => [if z[i] == 0.0 { 0.0 } else { d[i] / (2.0 * z[i]) } for i in 0..n], .Rsqrt => [-0.5 * d[i] * z[i] * z[i] * z[i] for i in 0..n], .Square => [d[i] * 2.0 * x[i] for i in 0..n], .Reciprocal => [-d[i] * z[i] * z[i] for i in 0..n],
-        .Sin => [d[i] * x[i].cos() for i in 0..n], .Cos => [-d[i] * x[i].sin() for i in 0..n], .Tan => [d[i] * (1.0 + z[i] * z[i]) for i in 0..n],
-        .Asin => [d[i] / (1.0 - x[i] * x[i]).sqrt() for i in 0..n], .Acos => [-d[i] / (1.0 - x[i] * x[i]).sqrt() for i in 0..n], .Atan => [d[i] / (1.0 + x[i] * x[i]) for i in 0..n],
-        .Sinh => [d[i] * x[i].cosh() for i in 0..n], .Cosh => [d[i] * x[i].sinh() for i in 0..n], .Tanh => [d[i] * (1.0 - z[i] * z[i]) for i in 0..n],
-        .Asinh => [d[i] / (x[i] * x[i] + 1.0).sqrt() for i in 0..n], .Acosh => [d[i] / (x[i] * x[i] - 1.0).sqrt() for i in 0..n], .Atanh => [d[i] / (1.0 - x[i] * x[i]) for i in 0..n],
-        .Sinc => [if x[i] == 0.0 { 0.0 } else { d[i] * ((PI * x[i]).cos() - z[i]) / x[i] } for i in 0..n],
-        .Sigmoid => [d[i] * z[i] * (1.0 - z[i]) for i in 0..n], .LogSigmoid => [d[i] * sigmoid(-x[i]) for i in 0..n],
-        .Relu => [if x[i] > 0.0 { d[i] } else { 0.0 } for i in 0..n], .Relu6 => [if x[i] > 0.0 && x[i] < 6.0 { d[i] } else { 0.0 } for i in 0..n],
-        .Selu => [d[i] * (if x[i] > 0.0 { SELU_SCALE } else { z[i] + SELU_ALPHA * SELU_SCALE }) for i in 0..n],
-        .Gelu => [d[i] * (normal_below(x[i]) + x[i] * normal_height(x[i])) for i in 0..n],
-        .GeluTanh => [d[i] * gelu_tanh_slope(x[i]) for i in 0..n],
-        .Silu => [{ let s = sigmoid(x[i]); d[i] * s * (1.0 + x[i] * (1.0 - s)) } for i in 0..n],
-        .Mish => [{ let t = softplus(x[i]).tanh(); d[i] * (t + x[i] * sigmoid(x[i]) * (1.0 - t * t)) } for i in 0..n],
-        .Softsign => [{ let s = 1.0 + x[i].abs(); d[i] / (s * s) } for i in 0..n], .Tanhshrink => [{ let t = x[i].tanh(); d[i] * t * t } for i in 0..n],
-        .Hardsigmoid => [if x[i] > -3.0 && x[i] < 3.0 { d[i] / 6.0 } else { 0.0 } for i in 0..n],
-        .Hardswish => [if x[i] <= -3.0 { 0.0 } else if x[i] < 3.0 { d[i] * (x[i] / 3.0 + 0.5) } else { d[i] } for i in 0..n],
-        .Erf => [d[i] * 1.1283791670955126 * (-x[i] * x[i]).exp() for i in 0..n], .Erfc => [-d[i] * 1.1283791670955126 * (-x[i] * x[i]).exp() for i in 0..n],
-        .Floor | .Ceil | .Round | .Trunc | .Sign => Vec.filled(n, 0.0), .Frac => d.to_vec(), .Logit => [d[i] / (x[i] * (1.0 - x[i])) for i in 0..n],
-        .Lgamma => [d[i] * real(psi(wide(x[i]))) for i in 0..n], .Digamma => [d[i] * real(psi_slope(wide(x[i]))) for i in 0..n], .Erfinv => [d[i] * 0.886226925452758 * (z[i] * z[i]).exp() for i in 0..n],
-        .Scale(k) => [v * k for v in d], .Shift(_) => d.to_vec(), .Pow(p) => [if p == 0.0 { 0.0 } else { d[i] * p * power(x[i], p - 1.0) } for i in 0..n],
-        .LeakyRelu(k) => [if x[i] > 0.0 { d[i] } else { k * d[i] } for i in 0..n],
-        .Elu(k) => [if x[i] > 0.0 { d[i] } else { d[i] * (z[i] + k) } for i in 0..n], .Celu(k) => [if x[i] > 0.0 { d[i] } else { d[i] * (x[i] / k).exp() } for i in 0..n],
-        .Softshrink(k) | .Hardshrink(k) => [if x[i] >= -k && x[i] <= k { 0.0 } else { d[i] } for i in 0..n],
-        .Clamp(lo, hi) => [if x[i] >= lo && x[i] <= hi { d[i] } else { 0.0 } for i in 0..n], .Hardtanh(lo, hi) => [if x[i] > lo && x[i] < hi { d[i] } else { 0.0 } for i in 0..n],
-        .Softplus(b, t) => [if x[i] * b > t { d[i] } else { d[i] * sigmoid(x[i] * b) } for i in 0..n],
-        .Threshold(t, _) => [if x[i] > t { d[i] } else { 0.0 } for i in 0..n],
+        .Neg => { for i in 0..n { out[i] = -d[i] } }
+        .Abs => { for i in 0..n { out[i] = d[i] * (if x[i] > 0.0 { 1.0 } else if x[i] < 0.0 { -1.0 } else { 0.0 }) } }
+        .Exp => { for i in 0..n { out[i] = d[i] * z[i] } }
+        .Exp2 => { for i in 0..n { out[i] = d[i] * z[i] * 0.6931471805599453 } }
+        .Expm1 => { for i in 0..n { out[i] = d[i] * (z[i] + 1.0) } }
+        .Log => { for i in 0..n { out[i] = d[i] / x[i] } }
+        .Log2 => { for i in 0..n { out[i] = d[i] / (x[i] * 0.6931471805599453) } }
+        .Log10 => { for i in 0..n { out[i] = d[i] / (x[i] * 2.302585092994046) } }
+        .Log1p => { for i in 0..n { out[i] = d[i] / (x[i] + 1.0) } }
+        .Sqrt => { for i in 0..n { out[i] = d[i] / (2.0 * z[i]) } }
+        .Root => { for i in 0..n { out[i] = if z[i] == 0.0 { 0.0 } else { d[i] / (2.0 * z[i]) } } }
+        .Rsqrt => { for i in 0..n { out[i] = -0.5 * d[i] * z[i] * z[i] * z[i] } }
+        .Square => { for i in 0..n { out[i] = d[i] * 2.0 * x[i] } }
+        .Reciprocal => { for i in 0..n { out[i] = -d[i] * z[i] * z[i] } }
+        .Sin => { for i in 0..n { out[i] = d[i] * x[i].cos() } }
+        .Cos => { for i in 0..n { out[i] = -d[i] * x[i].sin() } }
+        .Tan => { for i in 0..n { out[i] = d[i] * (1.0 + z[i] * z[i]) } }
+        .Asin => { for i in 0..n { out[i] = d[i] / (1.0 - x[i] * x[i]).sqrt() } }
+        .Acos => { for i in 0..n { out[i] = -d[i] / (1.0 - x[i] * x[i]).sqrt() } }
+        .Atan => { for i in 0..n { out[i] = d[i] / (1.0 + x[i] * x[i]) } }
+        .Sinh => { for i in 0..n { out[i] = d[i] * x[i].cosh() } }
+        .Cosh => { for i in 0..n { out[i] = d[i] * x[i].sinh() } }
+        .Tanh => { for i in 0..n { out[i] = d[i] * (1.0 - z[i] * z[i]) } }
+        .Asinh => { for i in 0..n { out[i] = d[i] / (x[i] * x[i] + 1.0).sqrt() } }
+        .Acosh => { for i in 0..n { out[i] = d[i] / (x[i] * x[i] - 1.0).sqrt() } }
+        .Atanh => { for i in 0..n { out[i] = d[i] / (1.0 - x[i] * x[i]) } }
+        .Sinc => { for i in 0..n { out[i] = if x[i] == 0.0 { 0.0 } else { d[i] * ((PI * x[i]).cos() - z[i]) / x[i] } } }
+        .Sigmoid => { for i in 0..n { out[i] = d[i] * z[i] * (1.0 - z[i]) } }
+        .LogSigmoid => { for i in 0..n { out[i] = d[i] * sigmoid(-x[i]) } }
+        .Relu => { for i in 0..n { out[i] = if x[i] > 0.0 { d[i] } else { 0.0 } } }
+        .Relu6 => { for i in 0..n { out[i] = if x[i] > 0.0 && x[i] < 6.0 { d[i] } else { 0.0 } } }
+        .Selu => { for i in 0..n { out[i] = d[i] * (if x[i] > 0.0 { SELU_SCALE } else { z[i] + SELU_ALPHA * SELU_SCALE }) } }
+        .Gelu => { for i in 0..n { out[i] = d[i] * (normal_below(x[i]) + x[i] * normal_height(x[i])) } }
+        .GeluTanh => { for i in 0..n { out[i] = d[i] * gelu_tanh_slope(x[i]) } }
+        .Silu => { for i in 0..n { let s = sigmoid(x[i]); out[i] = d[i] * s * (1.0 + x[i] * (1.0 - s)) } }
+        .Mish => { for i in 0..n { let t = softplus(x[i]).tanh(); out[i] = d[i] * (t + x[i] * sigmoid(x[i]) * (1.0 - t * t)) } }
+        .Softsign => { for i in 0..n { let s = 1.0 + x[i].abs(); out[i] = d[i] / (s * s) } }
+        .Tanhshrink => { for i in 0..n { let t = x[i].tanh(); out[i] = d[i] * t * t } }
+        .Hardsigmoid => { for i in 0..n { out[i] = if x[i] > -3.0 && x[i] < 3.0 { d[i] / 6.0 } else { 0.0 } } }
+        .Hardswish => { for i in 0..n { out[i] = if x[i] <= -3.0 { 0.0 } else if x[i] < 3.0 { d[i] * (x[i] / 3.0 + 0.5) } else { d[i] } } }
+        .Erf => { for i in 0..n { out[i] = d[i] * 1.1283791670955126 * (-x[i] * x[i]).exp() } }
+        .Erfc => { for i in 0..n { out[i] = -d[i] * 1.1283791670955126 * (-x[i] * x[i]).exp() } }
+        .Floor | .Ceil | .Round | .Trunc | .Sign => {}
+        .Frac => { for i in 0..n { out[i] = d[i] } }
+        .Logit => { for i in 0..n { out[i] = d[i] / (x[i] * (1.0 - x[i])) } }
+        .Lgamma => { for i in 0..n { out[i] = d[i] * real(psi(wide(x[i]))) } }
+        .Digamma => { for i in 0..n { out[i] = d[i] * real(psi_slope(wide(x[i]))) } }
+        .Erfinv => { for i in 0..n { out[i] = d[i] * 0.886226925452758 * (z[i] * z[i]).exp() } }
+        .Scale(k) => { for i in 0..n { out[i] = d[i] * k } }
+        .Shift(_) => { for i in 0..n { out[i] = d[i] } }
+        .Pow(p) => { for i in 0..n { out[i] = if p == 0.0 { 0.0 } else { d[i] * p * power(x[i], p - 1.0) } } }
+        .LeakyRelu(k) => { for i in 0..n { out[i] = if x[i] > 0.0 { d[i] } else { k * d[i] } } }
+        .Elu(k) => { for i in 0..n { out[i] = if x[i] > 0.0 { d[i] } else { d[i] * (z[i] + k) } } }
+        .Celu(k) => { for i in 0..n { out[i] = if x[i] > 0.0 { d[i] } else { d[i] * (x[i] / k).exp() } } }
+        .Softshrink(k) | .Hardshrink(k) => { for i in 0..n { out[i] = if x[i] >= -k && x[i] <= k { 0.0 } else { d[i] } } }
+        .Clamp(lo, hi) => { for i in 0..n { out[i] = if x[i] >= lo && x[i] <= hi { d[i] } else { 0.0 } } }
+        .Hardtanh(lo, hi) => { for i in 0..n { out[i] = if x[i] > lo && x[i] < hi { d[i] } else { 0.0 } } }
+        .Softplus(b, t) => { for i in 0..n { out[i] = if x[i] * b > t { d[i] } else { d[i] * sigmoid(x[i] * b) } } }
+        .Threshold(t, _) => { for i in 0..n { out[i] = if x[i] > t { d[i] } else { 0.0 } } }
     }
+    move out
 }
 priv fn gelu_tanh_slope(x: f64) -> f64 {
     let t = (ROOT_2_OVER_PI * (x + 0.044715 * x * x * x)).tanh()
@@ -113,33 +179,52 @@ priv fn gelu_tanh_slope(x: f64) -> f64 {
 
 priv fn binary(f: Binary, x: [f64], y: [f64]) -> Vec<f64> {
     let n = x.len()
+    let out: Vec<f64> = Vec.filled(n, 0.0)
     match f {
-        .Add => [x[i] + y[i] for i in 0..n], .Sub => [x[i] - y[i] for i in 0..n], .Mul => [x[i] * y[i] for i in 0..n], .Div => [x[i] / y[i] for i in 0..n],
-        .Max => [if x[i] > y[i] || x[i] != x[i] { x[i] } else { y[i] } for i in 0..n], .Min => [if x[i] < y[i] || x[i] != x[i] { x[i] } else { y[i] } for i in 0..n],
-        .Pow => [x[i].pow(y[i]) for i in 0..n], .Atan2 => [x[i].atan2(y[i]) for i in 0..n], .Remainder => [x[i] - (x[i] / y[i]).floor() * y[i] for i in 0..n],
-        .Hypot => [x[i].hypot(y[i]) for i in 0..n],
+        .Add => { for i in 0..n { out[i] = x[i] + y[i] } }
+        .Sub => { for i in 0..n { out[i] = x[i] - y[i] } }
+        .Mul => { for i in 0..n { out[i] = x[i] * y[i] } }
+        .Div => { for i in 0..n { out[i] = x[i] / y[i] } }
+        .Max => { for i in 0..n { out[i] = if x[i] > y[i] || x[i] != x[i] { x[i] } else { y[i] } } }
+        .Min => { for i in 0..n { out[i] = if x[i] < y[i] || x[i] != x[i] { x[i] } else { y[i] } } }
+        .Pow => { for i in 0..n { out[i] = x[i].pow(y[i]) } }
+        .Atan2 => { for i in 0..n { out[i] = x[i].atan2(y[i]) } }
+        .Remainder => { for i in 0..n { out[i] = x[i] - (x[i] / y[i]).floor() * y[i] } }
+        .Hypot => { for i in 0..n { out[i] = x[i].hypot(y[i]) } }
     }
+    move out
 }
 priv fn left_slope(f: Binary, x: [f64], y: [f64], z: [f64], d: [f64]) -> Vec<f64> {
     let n = x.len()
+    let out: Vec<f64> = Vec.filled(n, 0.0)
     match f {
-        .Add | .Sub | .Remainder => d.to_vec(), .Mul => [d[i] * y[i] for i in 0..n], .Div => [d[i] / y[i] for i in 0..n],
-        .Max => [if x[i] > y[i] { d[i] } else if x[i] == y[i] { 0.5 * d[i] } else { 0.0 } for i in 0..n],
-        .Min => [if x[i] < y[i] { d[i] } else if x[i] == y[i] { 0.5 * d[i] } else { 0.0 } for i in 0..n],
-        .Pow => [if y[i] == 0.0 { 0.0 } else { d[i] * y[i] * x[i].pow(y[i] - 1.0) } for i in 0..n],
-        .Atan2 => [d[i] * y[i] / (x[i] * x[i] + y[i] * y[i]) for i in 0..n], .Hypot => [d[i] * x[i] / z[i] for i in 0..n],
+        .Add | .Sub | .Remainder => { for i in 0..n { out[i] = d[i] } }
+        .Mul => { for i in 0..n { out[i] = d[i] * y[i] } }
+        .Div => { for i in 0..n { out[i] = d[i] / y[i] } }
+        .Max => { for i in 0..n { out[i] = if x[i] > y[i] { d[i] } else if x[i] == y[i] { 0.5 * d[i] } else { 0.0 } } }
+        .Min => { for i in 0..n { out[i] = if x[i] < y[i] { d[i] } else if x[i] == y[i] { 0.5 * d[i] } else { 0.0 } } }
+        .Pow => { for i in 0..n { out[i] = if y[i] == 0.0 { 0.0 } else { d[i] * y[i] * x[i].pow(y[i] - 1.0) } } }
+        .Atan2 => { for i in 0..n { out[i] = d[i] * y[i] / (x[i] * x[i] + y[i] * y[i]) } }
+        .Hypot => { for i in 0..n { out[i] = d[i] * x[i] / z[i] } }
     }
+    move out
 }
 priv fn right_slope(f: Binary, x: [f64], y: [f64], z: [f64], d: [f64]) -> Vec<f64> {
     let n = x.len()
+    let out: Vec<f64> = Vec.filled(n, 0.0)
     match f {
-        .Add => d.to_vec(), .Sub => [-v for v in d], .Mul => [d[i] * x[i] for i in 0..n], .Div => [-d[i] * z[i] / y[i] for i in 0..n],
-        .Max => [if x[i] < y[i] { d[i] } else if x[i] == y[i] { 0.5 * d[i] } else { 0.0 } for i in 0..n],
-        .Min => [if x[i] > y[i] { d[i] } else if x[i] == y[i] { 0.5 * d[i] } else { 0.0 } for i in 0..n],
-        .Pow => [if x[i] == 0.0 && y[i] >= 0.0 { 0.0 } else { d[i] * z[i] * x[i].ln() } for i in 0..n],
-        .Atan2 => [-d[i] * x[i] / (x[i] * x[i] + y[i] * y[i]) for i in 0..n], .Remainder => [-d[i] * (x[i] / y[i]).floor() for i in 0..n],
-        .Hypot => [d[i] * y[i] / z[i] for i in 0..n],
+        .Add => { for i in 0..n { out[i] = d[i] } }
+        .Sub => { for i in 0..n { out[i] = -d[i] } }
+        .Mul => { for i in 0..n { out[i] = d[i] * x[i] } }
+        .Div => { for i in 0..n { out[i] = -d[i] * z[i] / y[i] } }
+        .Max => { for i in 0..n { out[i] = if x[i] < y[i] { d[i] } else if x[i] == y[i] { 0.5 * d[i] } else { 0.0 } } }
+        .Min => { for i in 0..n { out[i] = if x[i] > y[i] { d[i] } else if x[i] == y[i] { 0.5 * d[i] } else { 0.0 } } }
+        .Pow => { for i in 0..n { out[i] = if x[i] == 0.0 && y[i] >= 0.0 { 0.0 } else { d[i] * z[i] * x[i].ln() } } }
+        .Atan2 => { for i in 0..n { out[i] = -d[i] * x[i] / (x[i] * x[i] + y[i] * y[i]) } }
+        .Remainder => { for i in 0..n { out[i] = -d[i] * (x[i] / y[i]).floor() } }
+        .Hypot => { for i in 0..n { out[i] = d[i] * y[i] / z[i] } }
     }
+    move out
 }
 
 // --- On tensors ---
@@ -155,10 +240,38 @@ priv fn two(mut g: Graph, x: Tensor, y: Tensor, f: Binary) -> Tensor fails { Err
     let a = at(g, x)?
     let b = at(g, y)?
     let to = common(g.nodes[a].dims, g.nodes[b].dims)?
+    let needs = g.nodes[a].needs || g.nodes[b].needs
+    if alike(g.nodes[a].dims, to) && alike(g.nodes[b].dims, to) {
+        let out = binary(f, g.nodes[a].data, g.nodes[b].data)
+        return put(mut g, move out, move to, .Binary { a, b, f }, needs)
+    }
+    // A trailing vector added to every row of a matrix, without repeating the vector.
+    match f {
+        .Add => {
+            if g.nodes[a].dims.len() == 2 && g.nodes[b].dims.len() == 1 && g.nodes[b].dims[0] == g.nodes[a].dims[1] {
+                let rows = g.nodes[a].dims[0]
+                let cols = g.nodes[a].dims[1]
+                let out: Vec<f64> = Vec.filled(rows * cols, 0.0)
+                let xv = g.nodes[a].data.view_of()
+                let yv = g.nodes[b].data.view_of()
+                for r in 0..rows { for c in 0..cols { out[r * cols + c] = xv[r * cols + c] + yv[c] } }
+                return put(mut g, move out, move to, .Binary { a, b, f }, needs)
+            }
+            if g.nodes[b].dims.len() == 2 && g.nodes[a].dims.len() == 1 && g.nodes[a].dims[0] == g.nodes[b].dims[1] {
+                let rows = g.nodes[b].dims[0]
+                let cols = g.nodes[b].dims[1]
+                let out: Vec<f64> = Vec.filled(rows * cols, 0.0)
+                let xv = g.nodes[a].data.view_of()
+                let yv = g.nodes[b].data.view_of()
+                for r in 0..rows { for c in 0..cols { out[r * cols + c] = xv[c] + yv[r * cols + c] } }
+                return put(mut g, move out, move to, .Binary { a, b, f }, needs)
+            }
+        }
+        _ => {}
+    }
     let one_: Vec<f64> = []
     let two_: Vec<f64> = []
     let out = binary(f, stretched(g.nodes[a].data, g.nodes[a].dims, to, mut one_), stretched(g.nodes[b].data, g.nodes[b].dims, to, mut two_))
-    let needs = g.nodes[a].needs || g.nodes[b].needs
     put(mut g, move out, move to, .Binary { a, b, f }, needs)
 }
 pub fn Graph.neg(mut g: Graph, x: Tensor) -> Tensor fails { Error } { one(mut g, x, .Neg)? }

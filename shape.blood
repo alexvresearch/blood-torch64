@@ -759,15 +759,49 @@ priv fn ordered(mut g: Graph, x: Tensor, dim: i64, descending: bool, take: u64) 
     let p: Vec<u64> = Vec.filled(l.outer * take * l.inner, 0)
     let v = g.nodes[a].data.view_of()
     for o in 0..l.outer { for i in 0..l.inner {
-        let row: Vec<(f64, u64)> = [(v[(o * l.len + j) * l.inner + i], j) for j in 0..l.len]
-        row.sort_by { a, b => if descending { rank(b.0, a.0) } else { rank(a.0, b.0) } }
-        for j in 0..take { let q = (o * take + j) * l.inner + i; old[q] = row[j].1; p[q] = (o * l.len + row[j].1) * l.inner + i }
+        let vals: Vec<f64> = Vec.filled(l.len, 0.0)
+        let idx: Vec<u64> = Vec.filled(l.len, 0)
+        for j in 0..l.len { vals[j] = v[(o * l.len + j) * l.inner + i]; idx[j] = j }
+        heap_sort(mut vals, mut idx, descending)
+        for j in 0..take { let q = (o * take + j) * l.inner + i; old[q] = idx[j]; p[q] = (o * l.len + idx[j]) * l.inner + i }
     } }
     if !d.is_empty() { d[k] = take }
     (pick(mut g, x, move p, move d)?, move old)
 }
 priv fn rank(a: f64, b: f64) -> Ordering {
     if a < b { .Less } else if a > b { .Greater } else if a == b { .Equal } else if a != a && b != b { .Equal } else if a != a { .Greater } else { .Less }
+}
+priv fn before(a: f64, ia: u64, b: f64, ib: u64, descending: bool) -> bool {
+    let o = if descending { rank(b, a) } else { rank(a, b) }
+    match o { .Less => true, .Greater => false, .Equal => ia < ib }
+}
+priv fn sift(mut vals: Vec<f64>, mut idx: Vec<u64>, start: u64, last: u64, descending: bool) {
+    let root = start
+    loop {
+        let child = root * 2 + 1
+        if child >= last { return }
+        let pick = if child + 1 < last && before(vals[child], idx[child], vals[child + 1], idx[child + 1], descending) { child + 1 } else { child }
+        if !before(vals[root], idx[root], vals[pick], idx[pick], descending) { return }
+        let tv = vals[root]; vals[root] = vals[pick]; vals[pick] = tv
+        let ti = idx[root]; idx[root] = idx[pick]; idx[pick] = ti
+        root = pick
+    }
+}
+priv fn heap_sort(mut vals: Vec<f64>, mut idx: Vec<u64>, descending: bool) {
+    let n = vals.len()
+    if n < 2 { return }
+    let start = n / 2
+    while start > 0 {
+        start = start - 1
+        sift(mut vals, mut idx, start, n, descending)
+    }
+    let last = n
+    while last > 1 {
+        last = last - 1
+        let tv = vals[0]; vals[0] = vals[last]; vals[last] = tv
+        let ti = idx[0]; idx[0] = idx[last]; idx[last] = ti
+        sift(mut vals, mut idx, 0, last, descending)
+    }
 }
 /// The middle element along `dim`, the lower of two.
 pub fn Graph.median(mut g: Graph, x: Tensor, dim: i64 = -1, keepdim: bool = false) -> Tensor fails { Error } {
