@@ -469,18 +469,21 @@ pub fn Graph.orgqr(mut g: Graph, a: Tensor, tau: Tensor) -> Tensor fails { Error
     let t = g.values(tau)?
     let k = std.num.min(std.num.min(m, n), t.len())
     let packed: Vec<f64> = [wide(v) for v in g.values(a)?]
-    let q: Vec<f64> = [if i / std.num.max(k, 1) == i % std.num.max(k, 1) { 1.0 } else { 0.0 } for i in 0..m * k]
+    let q: Vec<f64> = Vec.filled(m * k, 0.0)
+    for i in 0..k { q[i * k + i] = 1.0 }
     let col = k
     while col > 0 {
         col = col - 1
         let j = col
-        if wide(t[j]) == 0.0 { continue }
+        let tj = wide(t[j])
+        if tj == 0.0 { continue }
+        let jrow = j * k
         for c in j..k {
-            let dot = q[j * k + c]
+            let dot = q[jrow + c]
             for i in j + 1..m { dot = dot + packed[i * n + j] * q[i * k + c] }
-            dot = dot * wide(t[j])
-            q[j * k + c] = q[j * k + c] - dot
-            for i in j + 1..m { q[i * k + c] = q[i * k + c] - packed[i * n + j] * dot }
+            dot = dot * tj
+            q[jrow + c] = q[jrow + c] - dot
+            for i in j + 1..m { let irow = i * k; q[irow + c] = q[irow + c] - packed[i * n + j] * dot }
         }
     }
     let out: Vec<f64> = [real(v) for v in q]
@@ -501,17 +504,20 @@ priv fn dft(re: [f64], im: [f64], inverse: bool) -> (Vec<f64>, Vec<f64>) {
     let out_re: Vec<f64> = Vec.filled(n, 0.0)
     let out_im: Vec<f64> = Vec.filled(n, 0.0)
     let sign = if inverse { 1.0 } else { -1.0 }
+    let inv_n = 1.0 / n.to_f64()
+    let base = sign * 2.0 * std.f64.PI * inv_n
     for k in 0..n {
         let sr: f64 = 0.0
         let si: f64 = 0.0
+        let bk = base * k.to_f64()
         for t in 0..n {
-            let ang = sign * 2.0 * std.f64.PI * k.to_f64() * t.to_f64() / n.to_f64()
+            let ang = bk * t.to_f64()
             let c = ang.cos()
             let s = ang.sin()
             sr = sr + re[t] * c - im[t] * s
             si = si + re[t] * s + im[t] * c
         }
-        if inverse { out_re[k] = sr / n.to_f64(); out_im[k] = si / n.to_f64() }
+        if inverse { out_re[k] = sr * inv_n; out_im[k] = si * inv_n }
         else { out_re[k] = sr; out_im[k] = si }
     }
     (move out_re, move out_im)
@@ -528,10 +534,7 @@ priv fn pad_reflect(x: [f64], pad: u64) -> Vec<f64> fails { Error } {
     if pad == 0 { return x.to_vec() }
     if x.len() < 2 { fail Error.BadArgument { name: "x" } }
     let n = x.len()
-    let out: Vec<f64> = []
-    for i in 0..pad { out.push(x[reflect_at(pad.to_i64() - i.to_i64(), n)?]) }
-    // The loop above is the reflected left side only if index pad maps to x[pad]... use explicit:
-    out = []
+    let out: Vec<f64> = Vec.with_capacity<f64>(n + 2 * pad)
     for k in 0..pad {
         let src = (pad - k).to_i64()
         out.push(x[reflect_at(-src, n)?])
@@ -566,11 +569,13 @@ pub fn Graph.stft(
     if probe.len() < n_fft { fail Error.BadArgument { name: "n_fft" } }
     let frames = 1 + (probe.len() - n_fft) / hop
     let spec: Vec<f64> = Vec.filled(batch * bins * frames * 2, 0.0)
+    let scale = if normalized { 1.0 / n_fft.to_f64().sqrt() } else { 1.0 }
     for b in 0..batch {
         let signal = v[b * length..(b + 1) * length]
         let padded = if center { pad_reflect(signal, n_fft / 2)? } else { signal.to_vec() }
         if padded.len() < n_fft { fail Error.BadArgument { name: "n_fft" } }
         if 1 + (padded.len() - n_fft) / hop != frames { fail Error.BadArgument { name: "x" } }
+        let b_bins = b * bins
         for f in 0..frames {
             let re: Vec<f64> = Vec.filled(n_fft, 0.0)
             let im: Vec<f64> = Vec.filled(n_fft, 0.0)
@@ -578,8 +583,7 @@ pub fn Graph.stft(
             for i in 0..win { re[i] = wide(padded[start + i]) * w[i] }
             let (fr, fi) = dft(re, im, false)
             for k in 0..bins {
-                let scale = if normalized { 1.0 / n_fft.to_f64().sqrt() } else { 1.0 }
-                let p = ((b * bins + k) * frames + f) * 2
+                let p = ((b_bins + k) * frames + f) * 2
                 spec[p] = real(fr[k] * scale)
                 spec[p + 1] = real(fi[k] * scale)
             }
@@ -617,16 +621,17 @@ pub fn Graph.istft(
     let cut = if center { n_fft / 2 } else { 0 }
     let avail = if padded_len > 2 * cut { padded_len - 2 * cut } else { 0 }
     let out_len = if length is .Some(n) { n } else { avail }
-    let out_all: Vec<f64> = []
+    let out_all: Vec<f64> = Vec.with_capacity<f64>(batch * out_len)
+    let scale = if normalized { n_fft.to_f64().sqrt() } else { 1.0 }
     for b in 0..batch {
         let acc: Vec<f64> = Vec.filled(padded_len, 0.0)
         let den: Vec<f64> = Vec.filled(padded_len, 0.0)
+        let b_bins = b * bins
         for f in 0..frames {
             let re: Vec<f64> = Vec.filled(n_fft, 0.0)
             let im: Vec<f64> = Vec.filled(n_fft, 0.0)
             for k in 0..bins {
-                let p = ((b * bins + k) * frames + f) * 2
-                let scale = if normalized { n_fft.to_f64().sqrt() } else { 1.0 }
+                let p = ((b_bins + k) * frames + f) * 2
                 re[k] = wide(v[p]) * scale
                 im[k] = wide(v[p + 1]) * scale
             }
@@ -662,7 +667,7 @@ pub fn Graph.to_sparse(mut g: Graph, x: Tensor) -> Sparse fails { Error } {
     let nnz = found.len()
     let rank = d.len()
     let idx: Vec<f64> = Vec.filled(rank * nnz, 0.0)
-    let vals: Vec<f64> = []
+    let vals: Vec<f64> = Vec.with_capacity<f64>(nnz)
     let data = g.values(x)?
     let steps = strides_of(d)
     for n in 0..nnz {
@@ -675,14 +680,13 @@ pub fn Graph.to_sparse(mut g: Graph, x: Tensor) -> Sparse fails { Error } {
 }
 pub fn Graph.to_sparse_coo(mut g: Graph, x: Tensor) -> Sparse fails { Error } { g.to_sparse(x)? }
 pub fn Graph.to_dense(mut g: Graph, s: Sparse) -> Tensor fails { Error } {
-    let out = g.zeros(s.dims)
     let nnz = g.numel(s.values)?
     let rank = s.dims.len()
     let idx = g.values(s.indices)?
     let vals = g.values(s.values)?
     if g.shape(s.indices)? != [rank, nnz] { fail Error.BadArgument { name: "indices" } }
     let steps = strides_of(s.dims)
-    let data = g.values(out)?.to_vec()
+    let data: Vec<f64> = Vec.filled(count(s.dims), 0.0)
     for i in 0..nnz {
         let p: i64 = 0
         for k in 0..rank { p = p + wide(idx[k * nnz + i]).to_i64() * steps[k] }
