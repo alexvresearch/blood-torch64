@@ -878,7 +878,7 @@ pub fn AdaptiveLogSoftmaxWithLoss.new(mut g: Graph, name: str, in_features: u64,
     cuts.push(n_classes)
     let n_clusters = cuts.len() - 1
     let head = Linear.new(mut g, "$name.head", in_features, cuts[0] + n_clusters)?
-    let tails: Vec<Linear> = []
+    let tails: Vec<Linear> = Vec.with_capacity<Linear>(n_clusters)
     for i in 0..n_clusters { tails.push(Linear.new(mut g, "$name.tail.$i", in_features, cuts[i + 1] - cuts[i])?) }
     AdaptiveLogSoftmaxWithLoss { in_features, n_classes, cutoffs: move cuts, div_value, head, tails: move tails }
 }
@@ -890,23 +890,31 @@ pub fn AdaptiveLogSoftmaxWithLoss.log_prob(l: AdaptiveLogSoftmaxWithLoss, mut g:
     let short = l.cutoffs[0]
     let n_clusters = l.tails.len()
     let batch = count(d[0..d.len() - 1])
-    let out: Vec<f64> = Vec.filled(batch * l.n_classes, 0.0)
+    let n_cls = l.n_classes
+    let out: Vec<f64> = Vec.filled(batch * n_cls, 0.0)
     let hv = g.values(log_head)?.to_vec()
     let hd = dims_of(g, log_head)?
     let head_dim = hd[hd.len() - 1]
-    for b in 0..batch { for c in 0..short { out[b * l.n_classes + c] = hv[b * head_dim + c] } }
+    for b in 0..batch {
+        let b_cls = b * n_cls
+        let b_hd = b * head_dim
+        for c in 0..short { out[b_cls + c] = hv[b_hd + c] }
+    }
     for k in 0..n_clusters {
         let tail = l.tails[k].forward(mut g, x)?
         let log_tail = g.log_softmax(tail, -1)?
         let tv = g.values(log_tail)?
-        let cluster = l.cutoffs[k + 1] - l.cutoffs[k]
+        let cut_k = l.cutoffs[k]
+        let cluster = l.cutoffs[k + 1] - cut_k
         for b in 0..batch {
             let cluster_log = hv[b * head_dim + short + k]
-            for j in 0..cluster { out[b * l.n_classes + l.cutoffs[k] + j] = cluster_log + tv[b * cluster + j] }
+            let dst = b * n_cls + cut_k
+            let src = b * cluster
+            for j in 0..cluster { out[dst + j] = cluster_log + tv[src + j] }
         }
     }
     let shape = d
-    shape[shape.len() - 1] = l.n_classes
+    shape[shape.len() - 1] = n_cls
     g.tensor(out, shape)?
 }
 pub fn AdaptiveLogSoftmaxWithLoss.forward(l: AdaptiveLogSoftmaxWithLoss, mut g: Graph, x: Tensor, target: [u64]) -> Tensor needs { blas.Blas } fails { Error, blas.Error } {

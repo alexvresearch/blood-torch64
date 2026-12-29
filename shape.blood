@@ -550,10 +550,20 @@ priv fn triangle(mut g: Graph, x: Tensor, k: i64, lower: bool) -> Tensor fails {
     if d.len() < 2 { fail Error.BadArgument { name: "x" } }
     let rows = d[d.len() - 2]
     let cols = d[d.len() - 1]
-    let p: Vec<u64> = []
-    for i in 0..count(d) {
-        let gap = (i % cols).to_i64() - ((i / cols) % rows).to_i64()
-        p.push(if (lower && gap <= k) || (!lower && gap >= k) { i } else { NONE })
+    let total = count(d)
+    let mat = rows * cols
+    let batches = if mat == 0 { 0 } else { total / mat }
+    let p: Vec<u64> = Vec.with_capacity<u64>(total)
+    for b in 0..batches {
+        let base = b * mat
+        for r in 0..rows {
+            let rbase = base + r * cols
+            let ri = r.to_i64()
+            for c in 0..cols {
+                let gap = c.to_i64() - ri
+                p.push(if (lower && gap <= k) || (!lower && gap >= k) { rbase + c } else { NONE })
+            }
+        }
     }
     pick(mut g, x, move p, move d)?
 }
@@ -730,17 +740,22 @@ priv fn best(mut g: Graph, x: Tensor, dim: i64, keepdim: bool, high: bool) -> (T
     let l = lane_of(d, k)
     if l.len == 0 { fail Error.BadArgument { name: "dim" } }
     let where_to: Vec<u64> = Vec.filled(l.outer * l.inner, 0)
+    let p: Vec<u64> = Vec.filled(l.outer * l.inner, 0)
     let v = g.nodes[a].data.view_of()
-    for o in 0..l.outer { for i in 0..l.inner {
-        let b: u64 = 0
-        for j in 1..l.len {
-            let new = v[(o * l.len + j) * l.inner + i]
-            let old = v[(o * l.len + b) * l.inner + i]
-            if old == old && (new != new || (if high { new > old } else { new < old })) { b = j }
+    for o in 0..l.outer {
+        let o_len = o * l.len
+        let o_in = o * l.inner
+        for i in 0..l.inner {
+            let b: u64 = 0
+            for j in 1..l.len {
+                let new = v[(o_len + j) * l.inner + i]
+                let old = v[(o_len + b) * l.inner + i]
+                if old == old && (new != new || (if high { new > old } else { new < old })) { b = j }
+            }
+            where_to[o_in + i] = b
+            p[o_in + i] = (o_len + b) * l.inner + i
         }
-        where_to[o * l.inner + i] = b
-    } }
-    let p: Vec<u64> = [((q / l.inner) * l.len + where_to[q]) * l.inner + q % l.inner for q in 0..where_to.len()]
+    }
     let to: Vec<u64> = if d.is_empty() { [] } else if keepdim { [if j == k { 1 } else { d[j] } for j in 0..d.len()] } else { [d[j] for j in 0..d.len() if j != k] }
     (pick(mut g, x, move p, move to)?, move where_to)
 }
@@ -786,16 +801,19 @@ priv fn peak(g: Graph, x: Tensor, dim: i64, high: bool) -> Vec<u64> fails { Erro
     let l = lane_of(d, dim_of(dim, d.len())?)
     if l.len == 0 { fail Error.BadArgument { name: "dim" } }
     let v = g.values(x)?
-    let out: Vec<u64> = []
-    for o in 0..l.outer { for i in 0..l.inner {
-        let b: u64 = 0
-        for j in 1..l.len {
-            let new = v[(o * l.len + j) * l.inner + i]
-            let old = v[(o * l.len + b) * l.inner + i]
-            if old == old && (new != new || (if high { new > old } else { new < old })) { b = j }
+    let out: Vec<u64> = Vec.with_capacity<u64>(l.outer * l.inner)
+    for o in 0..l.outer {
+        let o_len = o * l.len
+        for i in 0..l.inner {
+            let b: u64 = 0
+            for j in 1..l.len {
+                let new = v[(o_len + j) * l.inner + i]
+                let old = v[(o_len + b) * l.inner + i]
+                if old == old && (new != new || (if high { new > old } else { new < old })) { b = j }
+            }
+            out.push(b)
         }
-        out.push(b)
-    } }
+    }
     move out
 }
 /// Sorted along `dim`, with the old place of each element. Equals keep their order; NaN is largest.
@@ -832,29 +850,6 @@ priv fn before(a: f64, ia: u64, b: f64, ib: u64, descending: bool) -> bool {
     let o = if descending { rank(b, a) } else { rank(a, b) }
     match o { .Less => true, .Greater => false, .Equal => ia < ib }
 }
-priv fn sift(mut vals: Vec<f64>, mut idx: Vec<u64>, start: u64, last: u64, descending: bool) {
-    let root = start
-    loop {
-        let child = root * 2 + 1
-        if child >= last { return }
-        let pick = if child + 1 < last && before(vals[child], idx[child], vals[child + 1], idx[child + 1], descending) { child + 1 } else { child }
-        if !before(vals[root], idx[root], vals[pick], idx[pick], descending) { return }
-        let tv = vals[root]; vals[root] = vals[pick]; vals[pick] = tv
-        let ti = idx[root]; idx[root] = idx[pick]; idx[pick] = ti
-        root = pick
-    }
-}
-priv fn merge_run(src_v: [f64], src_i: [u64], mut dst_v: [f64], mut dst_i: [u64], lo: u64, mid: u64, hi: u64, descending: bool) {
-    let a = lo
-    let b = mid
-    for k in lo..hi {
-        if a < mid && (b >= hi || !before(src_v[b], src_i[b], src_v[a], src_i[a], descending)) {
-            dst_v[k] = src_v[a]; dst_i[k] = src_i[a]; a = a + 1
-        } else {
-            dst_v[k] = src_v[b]; dst_i[k] = src_i[b]; b = b + 1
-        }
-    }
-}
 priv fn sort_bits(x: f64) -> u64 {
     let v = if x == 0.0 { 0.0 } else { x }
     let bits = v.to_bits()
@@ -864,38 +859,44 @@ priv fn radix_sort(mut vals: Vec<f64>, mut idx: Vec<u64>, descending: bool) {
     let n = vals.len()
     let nan_v: Vec<f64> = []
     let nan_i: Vec<u64> = []
-    let fin_v: Vec<f64> = []
-    let fin_i: Vec<u64> = []
+    let fin_v: Vec<f64> = Vec.with_capacity<f64>(n)
+    let fin_i: Vec<u64> = Vec.with_capacity<u64>(n)
+    let fin_k: Vec<u64> = Vec.with_capacity<u64>(n)
     for i in 0..n {
         if vals[i] != vals[i] { nan_v.push(vals[i]); nan_i.push(idx[i]) }
-        else { fin_v.push(vals[i]); fin_i.push(idx[i]) }
+        else { fin_v.push(vals[i]); fin_i.push(idx[i]); fin_k.push(sort_bits(vals[i])) }
     }
     let m = fin_v.len()
-    let src_v = fin_v
-    let src_i = fin_i
+    let src_v = move fin_v
+    let src_i = move fin_i
+    let src_k = move fin_k
     let dst_v: Vec<f64> = Vec.filled(m, 0.0)
     let dst_i: Vec<u64> = Vec.filled(m, 0)
+    let dst_k: Vec<u64> = Vec.filled(m, 0)
+    let count: Vec<u64> = Vec.filled(256, 0)
     let shift = 0u64
     while shift < 64 {
-        let count: Vec<u64> = Vec.filled(256, 0)
+        for b in 0..256 { count[b] = 0 }
         for i in 0..m {
-            let key = sort_bits(src_v[i])
-            let byte = (key >> shift) & 255
+            let byte = (src_k[i] >> shift) & 255
             let slot = if descending { 255 - byte } else { byte }
             count[slot] = count[slot] + 1
         }
         let sum = 0u64
         for b in 0..256 { let c = count[b]; count[b] = sum; sum = sum + c }
         for i in 0..m {
-            let key = sort_bits(src_v[i])
+            let key = src_k[i]
             let byte = (key >> shift) & 255
             let slot = if descending { 255 - byte } else { byte }
             let at = count[slot]
             dst_v[at] = src_v[i]
             dst_i[at] = src_i[i]
+            dst_k[at] = key
             count[slot] = at + 1
         }
-        for i in 0..m { src_v[i] = dst_v[i]; src_i[i] = dst_i[i] }
+        let tv = move src_v; src_v = move dst_v; dst_v = move tv
+        let ti = move src_i; src_i = move dst_i; dst_i = move ti
+        let tk = move src_k; src_k = move dst_k; dst_k = move tk
         shift = shift + 8
     }
     let w = 0u64
@@ -907,36 +908,15 @@ priv fn heap_sort(mut vals: Vec<f64>, mut idx: Vec<u64>, descending: bool) {
     let n = vals.len()
     if n < 2 { return }
     if n > 32 { radix_sort(mut vals, mut idx, descending); return }
-    if n <= 32 {
-        for i in 1..n {
-            let v = vals[i]
-            let id = idx[i]
-            let j = i
-            while j > 0 && before(v, id, vals[j - 1], idx[j - 1], descending) {
-                vals[j] = vals[j - 1]; idx[j] = idx[j - 1]; j = j - 1
-            }
-            vals[j] = v; idx[j] = id
+    for i in 1..n {
+        let v = vals[i]
+        let id = idx[i]
+        let j = i
+        while j > 0 && before(v, id, vals[j - 1], idx[j - 1], descending) {
+            vals[j] = vals[j - 1]; idx[j] = idx[j - 1]; j = j - 1
         }
-        return
+        vals[j] = v; idx[j] = id
     }
-    let buf_v: Vec<f64> = Vec.filled(n, 0.0)
-    let buf_i: Vec<u64> = Vec.filled(n, 0)
-    let width: u64 = 1
-    let from_vals = true
-    while width < n {
-        let w = width
-        let lo: u64 = 0
-        while lo < n {
-            let mid = if lo + w < n { lo + w } else { n }
-            let hi = if lo + 2 * w < n { lo + 2 * w } else { n }
-            if from_vals { merge_run(vals, idx, mut buf_v, mut buf_i, lo, mid, hi, descending) }
-            else { merge_run(buf_v, buf_i, mut vals, mut idx, lo, mid, hi, descending) }
-            lo = hi
-        }
-        from_vals = !from_vals
-        width = width * 2
-    }
-    if !from_vals { for i in 0..n { vals[i] = buf_v[i]; idx[i] = buf_i[i] } }
 }
 /// The middle element along `dim`, the lower of two.
 pub fn Graph.median(mut g: Graph, x: Tensor, dim: i64 = -1, keepdim: bool = false) -> Tensor fails { Error } {
@@ -1008,21 +988,30 @@ priv fn soft(mut g: Graph, x: Tensor, dim: i64, log: bool) -> Tensor fails { Err
     let v = g.nodes[a].data.view_of()
     let out: Vec<f64> = Vec.filled(v.len(), 0.0)
     if l.inner == 1 { for o in 0..l.outer {
-        let src = v[o * l.len..(o + 1) * l.len]
-        let dst = out.slice_mut(o * l.len, (o + 1) * l.len)
+        let o_len = o * l.len
+        let src = v[o_len..o_len + l.len]
+        let dst = out.slice_mut(o_len, o_len + l.len)
         let top = -std.f64.INFINITY
         for e in src { top = if e > top { e } else { top } }
         for j in 0..l.len { dst[j] = (src[j] - top).exp() }
         let s = total_of(dst)
         if log { let low = top + s.ln(); for j in 0..l.len { dst[j] = src[j] - low } } else { let r = 1.0 / s; for j in 0..l.len { dst[j] = dst[j] * r } }
-    } } else { for o in 0..l.outer { for k in 0..l.inner {
-        let top = -std.f64.INFINITY
-        for j in 0..l.len { let e = v[(o * l.len + j) * l.inner + k]; if e > top { top = e } }
-        let s: f64 = 0.0
-        for j in 0..l.len { let p = (o * l.len + j) * l.inner + k; let e = (v[p] - top).exp(); out[p] = e; s = s + e }
-        let low = s.ln()
-        for j in 0..l.len { let p = (o * l.len + j) * l.inner + k; out[p] = if log { v[p] - top - low } else { out[p] / s } }
-    } } }
+    } } else { for o in 0..l.outer {
+        let o_len = o * l.len
+        for k in 0..l.inner {
+            let top = -std.f64.INFINITY
+            for j in 0..l.len { let e = v[(o_len + j) * l.inner + k]; if e > top { top = e } }
+            let s: f64 = 0.0
+            for j in 0..l.len { let p = (o_len + j) * l.inner + k; let e = (v[p] - top).exp(); out[p] = e; s = s + e }
+            if log {
+                let low = top + s.ln()
+                for j in 0..l.len { let p = (o_len + j) * l.inner + k; out[p] = v[p] - low }
+            } else {
+                let inv_s = 1.0 / s
+                for j in 0..l.len { let p = (o_len + j) * l.inner + k; out[p] = out[p] * inv_s }
+            }
+        }
+    } }
     let needs = g.nodes[a].needs
     put(mut g, move out, move d, if log { .LogSoftmax { a, lane: l } } else { .Softmax { a, lane: l } }, needs)
 }
@@ -1032,13 +1021,15 @@ priv fn standardized(mut g: Graph, x: Tensor, l: Lane, eps: f64) -> Tensor fails
     let a = at(g, x)?
     let v = g.nodes[a].data.view_of()
     let out: Vec<f64> = Vec.filled(v.len(), 0.0)
-    let scale: Vec<f64> = []
+    let scale: Vec<f64> = Vec.with_capacity<f64>(l.outer)
+    let inv_len = 1.0 / l.len.to_f64()
     for o in 0..l.outer {
-        let src = v[o * l.len..(o + 1) * l.len]
-        let m = real(total_wide(src) / l.len.to_f64())
-        let dst = out.slice_mut(o * l.len, (o + 1) * l.len)
+        let o_len = o * l.len
+        let src = v[o_len..o_len + l.len]
+        let m = real(total_wide(src) * inv_len)
+        let dst = out.slice_mut(o_len, o_len + l.len)
         for j in 0..l.len { dst[j] = src[j] - m }
-        let r = real(1.0 / (dotted(dst, dst) / l.len.to_f64() + eps).sqrt())
+        let r = real(1.0 / (dotted(dst, dst) * inv_len + eps).sqrt())
         for j in 0..l.len { dst[j] = dst[j] * r }
         scale.push(r)
     }
@@ -1056,13 +1047,15 @@ priv fn dotted(x: [f64], y: [f64]) -> f64 {
 }
 priv fn standard_slope(z: [f64], d: [f64], len: u64, scale: [f64]) -> Vec<f64> {
     let out: Vec<f64> = Vec.filled(d.len(), 0.0)
+    let inv_len = 1.0 / len.to_f64()
     for o in 0..scale.len() {
-        let q = z[o * len..(o + 1) * len]
-        let e = d[o * len..(o + 1) * len]
-        let m = real(total_wide(e) / len.to_f64())
-        let k = real(dotted(q, e) / len.to_f64())
+        let o_len = o * len
+        let q = z[o_len..o_len + len]
+        let e = d[o_len..o_len + len]
+        let m = real(total_wide(e) * inv_len)
+        let k = real(dotted(q, e) * inv_len)
         let r = scale[o]
-        let dst = out.slice_mut(o * len, (o + 1) * len)
+        let dst = out.slice_mut(o_len, o_len + len)
         for j in 0..len { dst[j] = r * (e[j] - m - q[j] * k) }
     }
     move out
