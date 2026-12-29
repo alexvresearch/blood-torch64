@@ -55,7 +55,7 @@ priv fn unary(f: Unary, x: [f64]) -> Vec<f64> {
         .Cosh => { for i in 0..n { out[i] = x[i].cosh() } }
         .Tanh => { for i in 0..n { out[i] = x[i].tanh() } }
         .Asinh => { for i in 0..n { let v = x[i]; out[i] = signum(v) * (v.abs() + (v * v) / (1.0 + (v * v + 1.0).sqrt())).log1p() } }
-        .Acosh => { for i in 0..n { let v = x[i]; out[i] = (v + ((v - 1.0) * (v + 1.0)).sqrt()).ln() } }
+        .Acosh => { for i in 0..n { let v = x[i]; out[i] = if v > 1.0e150 { v.ln() + (2.0f64).ln() } else { (v + ((v - 1.0) * (v + 1.0)).sqrt()).ln() } } }
         .Atanh => { for i in 0..n { let v = x[i]; out[i] = 0.5 * (2.0 * v / (1.0 - v)).log1p() } }
         .Sinc => { for i in 0..n { let v = x[i]; out[i] = if v == 0.0 { 1.0 } else { (PI * v).sin() / (PI * v) } } }
         .Sigmoid => { for i in 0..n { out[i] = sigmoid(x[i]) } }
@@ -79,7 +79,7 @@ priv fn unary(f: Unary, x: [f64]) -> Vec<f64> {
         .Trunc => { for i in 0..n { out[i] = x[i].trunc() } }
         .Sign => { for i in 0..n { out[i] = signum(x[i]) } }
         .Frac => { for i in 0..n { out[i] = x[i] - x[i].trunc() } }
-        .Logit => { for i in 0..n { out[i] = (x[i] / (1.0 - x[i])).ln() } }
+        .Logit => { for i in 0..n { let v = x[i]; out[i] = v.ln() - (-v).log1p() } }
         .Lgamma => { for i in 0..n { out[i] = real(log_gamma(wide(x[i]))) } }
         .Digamma => { for i in 0..n { out[i] = real(psi(wide(x[i]))) } }
         .Erfinv => { for i in 0..n { out[i] = real(erf_inverse(wide(x[i]))) } }
