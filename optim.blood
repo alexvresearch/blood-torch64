@@ -236,21 +236,56 @@ priv fn straightened(u: [f64], rows: u64, cols: u64, steps: u64, eps: f64) -> Ve
     let flip = rows > cols
     let r = if flip { cols } else { rows }
     let c = if flip { rows } else { cols }
-    let x: Vec<f64> = [wide(if flip { u[(i % c) * cols + i / c] } else { u[i] }) for i in 0..r * c]
+    let x: Vec<f64> = Vec.with_capacity<f64>(r * c)
+    if flip {
+        for i in 0..r { for j in 0..c { x.push(wide(u[j * cols + i])) } }
+    } else {
+        for i in 0..r * c { x.push(wide(u[i])) }
+    }
     let size = 0.0
     for v in x { size = size + v * v }
-    size = std.f64.max(size.sqrt(), eps)
-    for i in 0..x.len() { x[i] = x[i] / size }
+    let inv_size = 1.0 / std.f64.max(size.sqrt(), eps)
+    for i in 0..x.len() { x[i] = x[i] * inv_size }
     for _ in 0..steps {
         let gram: Vec<f64> = Vec.filled(r * r, 0.0)
-        for i in 0..r { for j in 0..r { let s = 0.0; for k in 0..c { s = s + x[i * c + k] * x[j * c + k] }; gram[i * r + j] = s } }
+        for i in 0..r {
+            let ic = i * c
+            let ir = i * r
+            for j in 0..r {
+                let jc = j * c
+                let s = 0.0
+                for k in 0..c { s = s + x[ic + k] * x[jc + k] }
+                gram[ir + j] = s
+            }
+        }
         let mix: Vec<f64> = Vec.filled(r * r, 0.0)
-        for i in 0..r { for j in 0..r { let s = 0.0; for k in 0..r { s = s + gram[i * r + k] * gram[k * r + j] }; mix[i * r + j] = -4.775 * gram[i * r + j] + 2.0315 * s } }
+        for i in 0..r {
+            let ir = i * r
+            for j in 0..r {
+                let s = 0.0
+                for k in 0..r { s = s + gram[ir + k] * gram[k * r + j] }
+                mix[ir + j] = -4.775 * gram[ir + j] + 2.0315 * s
+            }
+        }
         let next: Vec<f64> = [3.4445 * v for v in x]
-        for i in 0..r { for k in 0..r { let m = mix[i * r + k]; for j in 0..c { next[i * c + j] = next[i * c + j] + m * x[k * c + j] } } }
+        for i in 0..r {
+            let ic = i * c
+            let ir = i * r
+            for k in 0..r {
+                let m = mix[ir + k]
+                let kc = k * c
+                for j in 0..c { next[ic + j] = next[ic + j] + m * x[kc + j] }
+            }
+        }
         x = move next
     }
-    [real(if flip { x[(i % cols) * c + i / cols] } else { x[i] }) for i in 0..rows * cols]
+    let out: Vec<f64> = Vec.with_capacity<f64>(rows * cols)
+    if flip {
+        for i in 0..rows { for j in 0..cols { out.push(real(x[j * c + i])) } }
+    } else {
+        for v in x { out.push(real(v)) }
+    }
+    move out
 }
 
 /// `torch.optim.LBFGS`: steps along a direction learnt from past gradients, for smooth losses and all
@@ -299,10 +334,11 @@ pub fn Lbfgs.step<E>(mut o: Lbfgs, mut g: Graph, params: [Tensor], loss: (mut Gr
             }
             let q: Vec<f64> = [-x for x in grad]
             let n = o.past.s.len()
-            let al: Vec<f64> = [0.0f64 for _ in 0..n]
-            for j in 0..n { let i = n - 1 - j; al[i] = along_all(o.past.s[i], q) / along_all(o.past.y[i], o.past.s[i]); for k in 0..q.len() { q[k] = q[k] - al[i] * o.past.y[i][k] } }
+            let al: Vec<f64> = Vec.filled(n, 0.0f64)
+            let rho: Vec<f64> = [1.0 / along_all(o.past.y[i], o.past.s[i]) for i in 0..n]
+            for j in 0..n { let i = n - 1 - j; al[i] = along_all(o.past.s[i], q) * rho[i]; for k in 0..q.len() { q[k] = q[k] - al[i] * o.past.y[i][k] } }
             for k in 0..q.len() { q[k] = q[k] * o.past.scale }
-            for i in 0..n { let b = along_all(o.past.y[i], q) / along_all(o.past.y[i], o.past.s[i]); for k in 0..q.len() { q[k] = q[k] + o.past.s[i][k] * (al[i] - b) } }
+            for i in 0..n { let b = along_all(o.past.y[i], q) * rho[i]; for k in 0..q.len() { q[k] = q[k] + o.past.s[i][k] * (al[i] - b) } }
             o.past.d = move q
         }
         o.past.old = grad.clone()

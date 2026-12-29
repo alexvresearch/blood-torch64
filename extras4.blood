@@ -322,26 +322,32 @@ pub fn Graph.random(mut g: Graph, x: Tensor, from: i64 = 0, to: i64 = 0) -> Tens
     let hi = if to <= from { if from == 0 { 16777216.0 } else { from.to_f64() } } else { to.to_f64() }
     let lo = from.to_f64()
     if hi <= lo { fail Error.BadArgument { name: "to" } }
-    let data: Vec<f64> = []
-    for _ in 0..g.numel(x)? { data.push(real((lo + (hi - lo) * g.rng.range_f64(0.0, 1.0)).floor())) }
+    let n = g.numel(x)?
+    let span = hi - lo
+    let data: Vec<f64> = Vec.with_capacity<f64>(n)
+    for _ in 0..n { data.push(real((lo + span * g.rng.range_f64(0.0, 1.0)).floor())) }
     filled_like(mut g, x, move data)?
 }
 pub fn Graph.uniform(mut g: Graph, x: Tensor, from: f64 = 0.0, to: f64 = 1.0) -> Tensor fails { Error } {
     if to < from { fail Error.BadArgument { name: "to" } }
-    let data: Vec<f64> = []
-    for _ in 0..g.numel(x)? { data.push(real(from + (to - from) * g.rng.range_f64(0.0, 1.0))) }
+    let n = g.numel(x)?
+    let span = to - from
+    let data: Vec<f64> = Vec.with_capacity<f64>(n)
+    for _ in 0..n { data.push(real(from + span * g.rng.range_f64(0.0, 1.0))) }
     filled_like(mut g, x, move data)?
 }
 pub fn Graph.normal(mut g: Graph, x: Tensor, mean: f64 = 0.0, std: f64 = 1.0) -> Tensor fails { Error } {
     if std < 0.0 { fail Error.BadArgument { name: "std" } }
-    let data: Vec<f64> = []
-    for _ in 0..g.numel(x)? { data.push(real(mean + std * normal(mut g.rng))) }
+    let n = g.numel(x)?
+    let data: Vec<f64> = Vec.with_capacity<f64>(n)
+    for _ in 0..n { data.push(real(mean + std * normal(mut g.rng))) }
     filled_like(mut g, x, move data)?
 }
 pub fn Graph.cauchy(mut g: Graph, x: Tensor, median: f64 = 0.0, sigma: f64 = 1.0) -> Tensor fails { Error } {
     if sigma <= 0.0 { fail Error.BadArgument { name: "sigma" } }
-    let data: Vec<f64> = []
-    for _ in 0..g.numel(x)? {
+    let n = g.numel(x)?
+    let data: Vec<f64> = Vec.with_capacity<f64>(n)
+    for _ in 0..n {
         let u = g.rng.range_f64(0.0, 1.0)
         data.push(real(median + sigma * (std.f64.PI * (u - 0.5)).tan()))
     }
@@ -361,16 +367,19 @@ pub fn Graph.geometric(mut g: Graph, x: Tensor, p: f64) -> Tensor fails { Error 
 }
 pub fn Graph.log_normal(mut g: Graph, x: Tensor, mean: f64 = 1.0, std: f64 = 2.0) -> Tensor fails { Error } {
     if std < 0.0 { fail Error.BadArgument { name: "std" } }
-    let data: Vec<f64> = []
-    for _ in 0..g.numel(x)? { data.push(real((mean + std * normal(mut g.rng)).exp())) }
+    let n = g.numel(x)?
+    let data: Vec<f64> = Vec.with_capacity<f64>(n)
+    for _ in 0..n { data.push(real((mean + std * normal(mut g.rng)).exp())) }
     filled_like(mut g, x, move data)?
 }
 pub fn Graph.exponential(mut g: Graph, x: Tensor, lambd: f64 = 1.0) -> Tensor fails { Error } {
     if lambd <= 0.0 { fail Error.BadArgument { name: "lambd" } }
-    let data: Vec<f64> = []
-    for _ in 0..g.numel(x)? {
+    let n = g.numel(x)?
+    let inv_l = -1.0 / lambd
+    let data: Vec<f64> = Vec.with_capacity<f64>(n)
+    for _ in 0..n {
         let u = 1.0 - g.rng.range_f64(0.0, 1.0)
-        data.push(real(-u.ln() / lambd))
+        data.push(real(u.ln() * inv_l))
     }
     filled_like(mut g, x, move data)?
 }
@@ -406,8 +415,9 @@ pub fn Graph.mvlgamma(mut g: Graph, x: Tensor, p: u64) -> Tensor fails { Error }
     if p < 1 { fail Error.BadArgument { name: "p" } }
     let d = dims_of(g, x)?
     let lead = 0.25 * p.to_f64() * (p.to_f64() - 1.0) * std.f64.PI.ln()
-    let out: Vec<f64> = []
-    for v in g.values(x)? {
+    let vals = g.values(x)?
+    let out: Vec<f64> = Vec.with_capacity<f64>(vals.len())
+    for v in vals {
         let s = lead
         for i in 0..p { s = s + log_gamma(wide(v) - 0.5 * i.to_f64()) }
         out.push(real(s))
@@ -425,23 +435,25 @@ pub fn Graph.geqrf(mut g: Graph, x: Tensor) -> (Tensor, Tensor) fails { Error } 
     let a: Vec<f64> = [wide(v) for v in g.values(x)?]
     let tau: Vec<f64> = Vec.filled(k, 0.0)
     for j in 0..k {
+        let jrow = j * n
         let nrm: f64 = 0.0
         for i in j..m { nrm = nrm.hypot(a[i * n + j]) }
         if nrm == 0.0 { continue }
-        let alpha = a[j * n + j]
+        let alpha = a[jrow + j]
         let beta = if alpha >= 0.0 { -nrm } else { nrm }
-        tau[j] = (beta - alpha) / beta
-        let v0 = alpha - beta
-        a[j * n + j] = 1.0
-        for i in j + 1..m { a[i * n + j] = a[i * n + j] / v0 }
+        let tj = (beta - alpha) / beta
+        tau[j] = tj
+        let inv_v0 = 1.0 / (alpha - beta)
+        a[jrow + j] = 1.0
+        for i in j + 1..m { let idx = i * n + j; a[idx] = a[idx] * inv_v0 }
         for col in j + 1..n {
-            let dot = a[j * n + col]
-            for i in j + 1..m { dot = dot + a[i * n + j] * a[i * n + col] }
-            dot = dot * tau[j]
-            a[j * n + col] = a[j * n + col] - dot
-            for i in j + 1..m { a[i * n + col] = a[i * n + col] - a[i * n + j] * dot }
+            let dot = a[jrow + col]
+            for i in j + 1..m { let irow = i * n; dot = dot + a[irow + j] * a[irow + col] }
+            dot = dot * tj
+            a[jrow + col] = a[jrow + col] - dot
+            for i in j + 1..m { let irow = i * n; a[irow + col] = a[irow + col] - a[irow + j] * dot }
         }
-        a[j * n + j] = beta
+        a[jrow + j] = beta
     }
     let packed: Vec<f64> = [real(v) for v in a]
     let scales: Vec<f64> = [real(v) for v in tau]
