@@ -90,7 +90,7 @@ pub fn Graph.take_along_dim(mut g: Graph, x: Tensor, indices: [u64], index_shape
 pub fn Graph.i0(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
     let dims = g.shape(x)?.to_vec()
     let vals = g.values(x)?
-    let out: Vec<f64> = []
+    let out: Vec<f64> = Vec.with_capacity<f64>(vals.len())
     for v in vals {
         let ax = wide(v).abs()
         let y: f64 = if ax < 3.75 {
@@ -109,8 +109,8 @@ pub fn Graph.i0(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
 pub fn Graph.frexp(mut g: Graph, x: Tensor) -> (Tensor, Vec<i64>) fails { Error } {
     let dims = g.shape(x)?.to_vec()
     let vals = g.values(x)?
-    let mant: Vec<f64> = []
-    let exps: Vec<i64> = []
+    let mant: Vec<f64> = Vec.with_capacity<f64>(vals.len())
+    let exps: Vec<i64> = Vec.with_capacity<i64>(vals.len())
     for v in vals {
         let w = wide(v)
         if w == 0.0 || !w.is_finite() {
