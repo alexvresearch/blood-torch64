@@ -19,7 +19,12 @@ pub fn Graph.embedding(mut g: Graph, index: [u64], shape: [u64], weight: Tensor,
     let rows = g.index_select(weight, 0, index)?
     if padding_idx is .Some(p) {
         let still = g.detach(rows)?
-        let mask: Vec<bool> = [index[i / d[1]] == p for i in 0..index.len() * d[1]]
+        let w = d[1]
+        let mask: Vec<bool> = Vec.with_capacity<bool>(index.len() * w)
+        for idx in index {
+            let is_pad = idx == p
+            for _ in 0..w { mask.push(is_pad) }
+        }
         rows = g.where_(mask, still, rows)?
     }
     let to = shape.to_vec()
@@ -49,8 +54,9 @@ priv fn drop_mask(mut g: Graph, x: Tensor, p: f64, kept: u64) -> Tensor fails { 
     if p < 0.0 || p > 1.0 { fail Error.BadArgument { name: "p" } }
     let d = dims_of(g, x)?
     let shape: Vec<u64> = [if i < kept { d[i] } else { 1 } for i in 0..d.len()]
-    let v: Vec<f64> = []
-    for _ in 0..count(shape) { v.push(if g.rng.range_f64(0.0, 1.0) < p { 0.0 } else { 1.0 }) }
+    let total = count(shape)
+    let v: Vec<f64> = Vec.with_capacity<f64>(total)
+    for _ in 0..total { v.push(if g.rng.range_f64(0.0, 1.0) < p { 0.0 } else { 1.0 }) }
     g.tensor(v, shape)?
 }
 /// While training, sets elements to 0 with chance `p` and enlarges the others to make up for it.
@@ -81,8 +87,12 @@ pub fn Graph.alpha_dropout(mut g: Graph, x: Tensor, p: f64 = 0.5) -> Tensor fail
 /// Draws from each row's chances with noise that lets gradients through; `hard` rounds to 0 and 1.
 pub fn Graph.gumbel_softmax(mut g: Graph, x: Tensor, tau: f64 = 1.0, hard: bool = false, dim: i64 = -1) -> Tensor fails { Error } {
     let d = dims_of(g, x)?
-    let v: Vec<f64> = []
-    for _ in 0..count(d) { v.push(real(-(-(1.0 - g.rng.range_f64(0.0, 1.0)).ln()).ln())) }
+    let total = count(d)
+    let v: Vec<f64> = Vec.with_capacity<f64>(total)
+    for _ in 0..total {
+        let u = std.f64.clamp(g.rng.range_f64(0.0, 1.0), 1e-15, 1.0 - 1e-15)
+        v.push(real(-(-(-u).log1p()).ln()))
+    }
     let noise = g.tensor(v, d)?
     let s = g.add(x, noise)?
     let t = g.div_scalar(s, tau)?
