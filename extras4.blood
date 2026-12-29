@@ -346,10 +346,13 @@ pub fn Graph.cauchy(mut g: Graph, x: Tensor, median: f64 = 0.0, sigma: f64 = 1.0
 }
 pub fn Graph.geometric(mut g: Graph, x: Tensor, p: f64) -> Tensor fails { Error } {
     if p <= 0.0 || p > 1.0 { fail Error.BadArgument { name: "p" } }
-    let data: Vec<f64> = []
-    for _ in 0..g.numel(x)? {
+    let n = g.numel(x)?
+    if p == 1.0 { return filled_like(mut g, x, [1.0f64 for _ in 0..n])? }
+    let denom = (-p).log1p()
+    let data: Vec<f64> = Vec.with_capacity<f64>(n)
+    for _ in 0..n {
         let u = 1.0 - g.rng.range_f64(0.0, 1.0)
-        data.push(real((u.ln() / (1.0 - p).ln()).ceil()))
+        data.push(real((u.ln() / denom).ceil()))
     }
     filled_like(mut g, x, move data)?
 }
