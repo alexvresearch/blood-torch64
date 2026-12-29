@@ -259,12 +259,20 @@ priv fn pull(g: Graph, i: u64, d: [f64], mut flow: Vec<Vec<f64>>) needs { blas.B
         .Unary { a, f } => give(g, mut flow, a, unary_slope(f, g.nodes[a].data, z, d)),
         .Binary { a, b, f } => {
             let to = g.nodes[i].dims.view_of()
-            let one_: Vec<f64> = []
-            let two_: Vec<f64> = []
-            let x = stretched(g.nodes[a].data, g.nodes[a].dims, to, mut one_)
-            let y = stretched(g.nodes[b].data, g.nodes[b].dims, to, mut two_)
-            if g.nodes[a].needs { give(g, mut flow, a, fold(left_slope(f, x, y, z, d), to, g.nodes[a].dims)) }
-            if g.nodes[b].needs { give(g, mut flow, b, fold(right_slope(f, x, y, z, d), to, g.nodes[b].dims)) }
+            if f is .Add {
+                if g.nodes[a].needs { give(g, mut flow, a, fold(d.to_vec(), to, g.nodes[a].dims)) }
+                if g.nodes[b].needs { give(g, mut flow, b, fold(d.to_vec(), to, g.nodes[b].dims)) }
+            } else if f is .Sub {
+                if g.nodes[a].needs { give(g, mut flow, a, fold(d.to_vec(), to, g.nodes[a].dims)) }
+                if g.nodes[b].needs { give(g, mut flow, b, fold([-v for v in d], to, g.nodes[b].dims)) }
+            } else {
+                let one_: Vec<f64> = []
+                let two_: Vec<f64> = []
+                let x = stretched(g.nodes[a].data, g.nodes[a].dims, to, mut one_)
+                let y = stretched(g.nodes[b].data, g.nodes[b].dims, to, mut two_)
+                if g.nodes[a].needs { give(g, mut flow, a, fold(left_slope(f, x, y, z, d), to, g.nodes[a].dims)) }
+                if g.nodes[b].needs { give(g, mut flow, b, fold(right_slope(f, x, y, z, d), to, g.nodes[b].dims)) }
+            }
         }
         .Where { a, b, mask } => {
             let to = g.nodes[i].dims.view_of()

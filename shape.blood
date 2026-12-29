@@ -140,12 +140,34 @@ priv fn spread(data: [f64], dims: [u64], to: [u64]) -> Vec<f64> {
     if data.len() == 1 { return Vec.filled(count(to), data[0]) }
     gathered(data, to, spread_steps(dims, to), 0)
 }
+/// Whether `small` matches the trailing dimensions of `big`.
+priv fn is_suffix(small: [u64], big: [u64]) -> bool {
+    if small.len() > big.len() { return false }
+    let gap = big.len() - small.len()
+    for i in 0..small.len() { if small[i] != big[gap + i] { return false } }
+    true
+}
 /// Sums a gradient of shape `from_dims` back to the shape it was repeated from.
 priv fn fold(move d: Vec<f64>, from_dims: [u64], to: [u64]) -> Vec<f64> {
     let n = count(to)
     if n == d.len() { return move d }
     let out: Vec<f64> = Vec.filled(n, 0.0)
     if d.is_empty() || n == 0 { return move out }
+    if n == 1 {
+        let s: f64 = 0.0
+        for v in d { s = s + v }
+        out[0] = s
+        return move out
+    }
+    if is_suffix(to, from_dims) {
+        let rows = d.len() / n
+        let dst = out.slice_mut(0, n)
+        for r in 0..rows {
+            let row = d[r * n..(r + 1) * n]
+            for j in 0..n { dst[j] = dst[j] + row[j] }
+        }
+        return move out
+    }
     scattered(d, from_dims, spread_steps(to, from_dims), 0, mut out)
     move out
 }

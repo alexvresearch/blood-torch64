@@ -236,42 +236,87 @@ priv fn one(mut g: Graph, x: Tensor, f: Unary) -> Tensor fails { Error } {
     let needs = g.nodes[a].needs
     put(mut g, move out, move dims, .Unary { a, f }, needs)
 }
+priv fn binary_scalar_right(f: Binary, x: [f64], s: f64) -> Vec<f64> {
+    match f {
+        .Add => [v + s for v in x], .Sub => [v - s for v in x], .Mul => [v * s for v in x], .Div => [v / s for v in x],
+        .Max => [if v > s || v != v { v } else { s } for v in x], .Min => [if v < s || v != v { v } else { s } for v in x],
+        .Pow => [v.pow(s) for v in x], .Atan2 => [v.atan2(s) for v in x], .Remainder => [v - (v / s).floor() * s for v in x],
+        .Hypot => [v.hypot(s) for v in x],
+    }
+}
+priv fn binary_scalar_left(f: Binary, s: f64, y: [f64]) -> Vec<f64> {
+    match f {
+        .Add => [s + v for v in y], .Sub => [s - v for v in y], .Mul => [s * v for v in y], .Div => [s / v for v in y],
+        .Max => [if s > v || s != s { s } else { v } for v in y], .Min => [if s < v || s != s { s } else { v } for v in y],
+        .Pow => [s.pow(v) for v in y], .Atan2 => [s.atan2(v) for v in y], .Remainder => [s - (s / v).floor() * v for v in y],
+        .Hypot => [s.hypot(v) for v in y],
+    }
+}
+priv fn binary_suffix_right(f: Binary, x: [f64], y: [f64]) -> Vec<f64> {
+    let n = x.len()
+    let k = y.len()
+    let rows = if k == 0 { 0 } else { n / k }
+    let out: Vec<f64> = Vec.with_capacity<f64>(n)
+    match f {
+        .Add => for r in 0..rows { let row = x[r * k..(r + 1) * k]; for j in 0..k { out.push(row[j] + y[j]) } },
+        .Sub => for r in 0..rows { let row = x[r * k..(r + 1) * k]; for j in 0..k { out.push(row[j] - y[j]) } },
+        .Mul => for r in 0..rows { let row = x[r * k..(r + 1) * k]; for j in 0..k { out.push(row[j] * y[j]) } },
+        .Div => for r in 0..rows { let row = x[r * k..(r + 1) * k]; for j in 0..k { out.push(row[j] / y[j]) } },
+        .Max => for r in 0..rows { let row = x[r * k..(r + 1) * k]; for j in 0..k { out.push(if row[j] > y[j] || row[j] != row[j] { row[j] } else { y[j] }) } },
+        .Min => for r in 0..rows { let row = x[r * k..(r + 1) * k]; for j in 0..k { out.push(if row[j] < y[j] || row[j] != row[j] { row[j] } else { y[j] }) } },
+        .Pow => for r in 0..rows { let row = x[r * k..(r + 1) * k]; for j in 0..k { out.push(row[j].pow(y[j])) } },
+        .Atan2 => for r in 0..rows { let row = x[r * k..(r + 1) * k]; for j in 0..k { out.push(row[j].atan2(y[j])) } },
+        .Remainder => for r in 0..rows { let row = x[r * k..(r + 1) * k]; for j in 0..k { out.push(row[j] - (row[j] / y[j]).floor() * y[j]) } },
+        .Hypot => for r in 0..rows { let row = x[r * k..(r + 1) * k]; for j in 0..k { out.push(row[j].hypot(y[j])) } },
+    }
+    move out
+}
+priv fn binary_suffix_left(f: Binary, x: [f64], y: [f64]) -> Vec<f64> {
+    let n = y.len()
+    let k = x.len()
+    let rows = if k == 0 { 0 } else { n / k }
+    let out: Vec<f64> = Vec.with_capacity<f64>(n)
+    match f {
+        .Add => for r in 0..rows { let row = y[r * k..(r + 1) * k]; for j in 0..k { out.push(x[j] + row[j]) } },
+        .Sub => for r in 0..rows { let row = y[r * k..(r + 1) * k]; for j in 0..k { out.push(x[j] - row[j]) } },
+        .Mul => for r in 0..rows { let row = y[r * k..(r + 1) * k]; for j in 0..k { out.push(x[j] * row[j]) } },
+        .Div => for r in 0..rows { let row = y[r * k..(r + 1) * k]; for j in 0..k { out.push(x[j] / row[j]) } },
+        .Max => for r in 0..rows { let row = y[r * k..(r + 1) * k]; for j in 0..k { out.push(if x[j] > row[j] || x[j] != x[j] { x[j] } else { row[j] }) } },
+        .Min => for r in 0..rows { let row = y[r * k..(r + 1) * k]; for j in 0..k { out.push(if x[j] < row[j] || x[j] != x[j] { x[j] } else { row[j] }) } },
+        .Pow => for r in 0..rows { let row = y[r * k..(r + 1) * k]; for j in 0..k { out.push(x[j].pow(row[j])) } },
+        .Atan2 => for r in 0..rows { let row = y[r * k..(r + 1) * k]; for j in 0..k { out.push(x[j].atan2(row[j])) } },
+        .Remainder => for r in 0..rows { let row = y[r * k..(r + 1) * k]; for j in 0..k { out.push(x[j] - (x[j] / row[j]).floor() * row[j]) } },
+        .Hypot => for r in 0..rows { let row = y[r * k..(r + 1) * k]; for j in 0..k { out.push(x[j].hypot(row[j])) } },
+    }
+    move out
+}
 priv fn two(mut g: Graph, x: Tensor, y: Tensor, f: Binary) -> Tensor fails { Error } {
     let a = at(g, x)?
     let b = at(g, y)?
     let to = common(g.nodes[a].dims, g.nodes[b].dims)?
     let needs = g.nodes[a].needs || g.nodes[b].needs
-    if alike(g.nodes[a].dims, to) && alike(g.nodes[b].dims, to) {
-        let out = binary(f, g.nodes[a].data, g.nodes[b].data)
-        return put(mut g, move out, move to, .Binary { a, b, f }, needs)
+    let ad = g.nodes[a].dims.view_of()
+    let bd = g.nodes[b].dims.view_of()
+    let xa = g.nodes[a].data.view_of()
+    let yb = g.nodes[b].data.view_of()
+    let total = count(to)
+    let out = if xa.len() == total && yb.len() == total {
+        binary(f, xa, yb)
+    } else if total == 0 {
+        []
+    } else if yb.len() == 1 && xa.len() == total {
+        binary_scalar_right(f, xa, yb[0])
+    } else if xa.len() == 1 && yb.len() == total {
+        binary_scalar_left(f, xa[0], yb)
+    } else if xa.len() == total && is_suffix(bd, ad) {
+        binary_suffix_right(f, xa, yb)
+    } else if yb.len() == total && is_suffix(ad, bd) {
+        binary_suffix_left(f, xa, yb)
+    } else {
+        let one_: Vec<f64> = []
+        let two_: Vec<f64> = []
+        binary(f, stretched(xa, ad, to, mut one_), stretched(yb, bd, to, mut two_))
     }
-    // A trailing vector added to every row of a matrix, without repeating the vector.
-    match f {
-        .Add => {
-            if g.nodes[a].dims.len() == 2 && g.nodes[b].dims.len() == 1 && g.nodes[b].dims[0] == g.nodes[a].dims[1] {
-                let rows = g.nodes[a].dims[0]
-                let cols = g.nodes[a].dims[1]
-                let out: Vec<f64> = Vec.filled(rows * cols, 0.0)
-                let xv = g.nodes[a].data.view_of()
-                let yv = g.nodes[b].data.view_of()
-                for r in 0..rows { for c in 0..cols { out[r * cols + c] = xv[r * cols + c] + yv[c] } }
-                return put(mut g, move out, move to, .Binary { a, b, f }, needs)
-            }
-            if g.nodes[b].dims.len() == 2 && g.nodes[a].dims.len() == 1 && g.nodes[a].dims[0] == g.nodes[b].dims[1] {
-                let rows = g.nodes[b].dims[0]
-                let cols = g.nodes[b].dims[1]
-                let out: Vec<f64> = Vec.filled(rows * cols, 0.0)
-                let xv = g.nodes[a].data.view_of()
-                let yv = g.nodes[b].data.view_of()
-                for r in 0..rows { for c in 0..cols { out[r * cols + c] = xv[c] + yv[r * cols + c] } }
-                return put(mut g, move out, move to, .Binary { a, b, f }, needs)
-            }
-        }
-        _ => {}
-    }
-    let one_: Vec<f64> = []
-    let two_: Vec<f64> = []
-    let out = binary(f, stretched(g.nodes[a].data, g.nodes[a].dims, to, mut one_), stretched(g.nodes[b].data, g.nodes[b].dims, to, mut two_))
     put(mut g, move out, move to, .Binary { a, b, f }, needs)
 }
 pub fn Graph.neg(mut g: Graph, x: Tensor) -> Tensor fails { Error } { one(mut g, x, .Neg)? }
