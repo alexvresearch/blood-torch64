@@ -289,10 +289,10 @@ pub fn Recurrent.forward(l: Recurrent, mut g: Graph, x: Tensor, start: Option<St
     let d = dims_of(g, y)?
     if d.len() != 3 || d[0] == 0 { fail Error.BadArgument { name: "x" } }
     let ways: u64 = if l.bidirectional { 2 } else { 1 }
-    let last_h: Vec<Tensor> = []
-    let last_c: Vec<Tensor> = []
+    let last_h: Vec<Tensor> = Vec.with_capacity<Tensor>(l.num_layers * ways)
+    let last_c: Vec<Tensor> = Vec.with_capacity<Tensor>(l.num_layers * ways)
     for k in 0..l.num_layers {
-        let sides: Vec<Tensor> = []
+        let sides: Vec<Tensor> = Vec.with_capacity<Tensor>(ways)
         for w in 0..ways {
             let (wi, wh, b) = l.weights[k * ways + w]
             let (bi, bh): (Option<Tensor>, Option<Tensor>) = if b is .Some(p) { (.Some(p.0), .Some(p.1)) } else { (.None, .None) }
@@ -302,7 +302,7 @@ pub fn Recurrent.forward(l: Recurrent, mut g: Graph, x: Tensor, start: Option<St
             let h = if start is .Some(s) { g.select(s.h, 0, slot)? } else { g.zeros([d[1], l.hidden_size]) }
             let c = h
             if l.cell == .Lstm { c = if start is .Some(s) { g.select(s.c ?? s.h, 0, slot)? } else { g.zeros([d[1], l.hidden_size]) } }
-            let outs: Vec<Tensor> = []
+            let outs: Vec<Tensor> = Vec.with_capacity<Tensor>(d[0])
             for t in 0..d[0] {
                 let one = g.select(given, 0, (if w == 1 { d[0] - 1 - t } else { t }).to_i64())?
                 let (h2, c2) = step_cell(mut g, l.cell, one, h, c, turned, bh)?
@@ -453,10 +453,10 @@ pub fn TransformerDecoderLayer.forward(l: TransformerDecoderLayer, mut g: Graph,
 /// Encoder and decoder layers with a norm after each stack.
 pub struct Transformer { pub encoder: Vec<TransformerEncoderLayer>, pub encoder_norm: LayerNorm, pub decoder: Vec<TransformerDecoderLayer>, pub decoder_norm: LayerNorm }
 pub fn Transformer.new(mut g: Graph, name: str, d_model: u64 = 512, nhead: u64 = 8, num_encoder_layers: u64 = 6, num_decoder_layers: u64 = 6, o: TransformerOptions = TransformerOptions {}) -> Transformer fails { Error } {
-    let e: Vec<TransformerEncoderLayer> = []
+    let e: Vec<TransformerEncoderLayer> = Vec.with_capacity<TransformerEncoderLayer>(num_encoder_layers)
     for i in 0..num_encoder_layers { e.push(TransformerEncoderLayer.new(mut g, "$name.encoder.layers.$i", d_model, nhead, o)?) }
     let en = LayerNorm.new(mut g, "$name.encoder.norm", [d_model], o.layer_norm_eps)?
-    let d: Vec<TransformerDecoderLayer> = []
+    let d: Vec<TransformerDecoderLayer> = Vec.with_capacity<TransformerDecoderLayer>(num_decoder_layers)
     for i in 0..num_decoder_layers { d.push(TransformerDecoderLayer.new(mut g, "$name.decoder.layers.$i", d_model, nhead, o)?) }
     let dn = LayerNorm.new(mut g, "$name.decoder.norm", [d_model], o.layer_norm_eps)?
     Transformer { encoder: move e, encoder_norm: move en, decoder: move d, decoder_norm: move dn }
