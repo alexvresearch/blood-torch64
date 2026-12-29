@@ -30,8 +30,16 @@ pub fn Graph.eigh(mut g: Graph, x: Tensor) -> (Tensor, Tensor) fails { Error } {
     if dims.len() != 2 || dims[0] != dims[1] { fail Error.BadArgument { name: "x" } }
     let n = dims[0]
     let vals = g.values(x)?
-    let sym: Vec<f64> = []
-    for i in 0..n { for j in 0..n { sym.push(wide(vals[if j <= i { i * n + j } else { j * n + i }])) } }
+    let sym: Vec<f64> = zeros64(n * n)
+    for i in 0..n {
+        let row = i * n
+        sym[row + i] = wide(vals[row + i])
+        for j in 0..i {
+            let v = wide(vals[row + j])
+            sym[row + j] = v
+            sym[j * n + i] = v
+        }
+    }
     let wide_a = try { arr.from_vec<f64>(sym, [n, n])? } catch { _ => fail Error.BadArgument { name: "x" } }
     let (w_arr, v_arr) = try { arr.eigh(wide_a)? } catch { _ => fail Error.BadArgument { name: "x" } }
     let w_data: Vec<f64> = [real(v) for v in w_arr.values()]
@@ -53,15 +61,26 @@ priv fn eigh_slope(w: [f64], v: [f64], dw: [f64], dv: [f64], which_w: bool) -> V
     let gv = if which_w { zeros64(v.len()) } else { wide_all(dv) }
     let vt_dv = mm(mt(vw, n, n), gv, n, n, n)
     let mid = zeros64(n * n)
-    for i in 0..n { for j in 0..n {
-        if i == j { mid[i * n + j] = gw[i] }
-        else {
-            let den = ww[j] - ww[i]
-            if den.abs() > 1e-12 { mid[i * n + j] = vt_dv[i * n + j] / den }
+    for i in 0..n {
+        let row = i * n
+        let wi = ww[i]
+        mid[row + i] = gw[i]
+        for j in 0..n {
+            if i == j { continue }
+            let den = ww[j] - wi
+            if den.abs() > 1e-12 { mid[row + j] = vt_dv[row + j] / den }
         }
-    } }
+    }
     let sym = zeros64(n * n)
-    for i in 0..n { for j in 0..n { sym[i * n + j] = 0.5 * (mid[i * n + j] + mid[j * n + i]) } }
+    for i in 0..n {
+        let row = i * n
+        sym[row + i] = mid[row + i]
+        for j in i + 1..n {
+            let s = 0.5 * (mid[row + j] + mid[j * n + i])
+            sym[row + j] = s
+            sym[j * n + i] = s
+        }
+    }
     let left = mm(vw, sym, n, n, n)
     real_all(mm(left, mt(vw, n, n), n, n, n))
 }
