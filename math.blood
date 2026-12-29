@@ -54,7 +54,7 @@ priv fn unary(f: Unary, x: [f64]) -> Vec<f64> {
         .Sinh => { for i in 0..n { out[i] = x[i].sinh() } }
         .Cosh => { for i in 0..n { out[i] = x[i].cosh() } }
         .Tanh => { for i in 0..n { out[i] = x[i].tanh() } }
-        .Asinh => { for i in 0..n { let v = x[i]; out[i] = signum(v) * (v.abs() + (v * v) / (1.0 + (v * v + 1.0).sqrt())).log1p() } }
+        .Asinh => { for i in 0..n { let v = x[i]; let a = v.abs(); out[i] = if a > 1.0e150 { signum(v) * (a.ln() + (2.0f64).ln()) } else { signum(v) * (a + (v * v) / (1.0 + (v * v + 1.0).sqrt())).log1p() } } }
         .Acosh => { for i in 0..n { let v = x[i]; out[i] = if v > 1.0e150 { v.ln() + (2.0f64).ln() } else { (v + ((v - 1.0) * (v + 1.0)).sqrt()).ln() } } }
         .Atanh => { for i in 0..n { let v = x[i]; out[i] = 0.5 * (2.0 * v / (1.0 - v)).log1p() } }
         .Sinc => { for i in 0..n { let v = x[i]; out[i] = if v == 0.0 { 1.0 } else { (PI * v).sin() / (PI * v) } } }
