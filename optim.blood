@@ -157,7 +157,7 @@ priv fn move_by(m: Method, lr: f64, decay: f64, mut s: Memory, mut p: Vec<f64>, 
             let r = real(lr)
             let mu = real(momentum)
             for i in 0..n {
-                let v = if centered { s.a[i] - s.b[i] * s.b[i] } else { s.a[i] }
+                let v = if centered { let d2 = s.a[i] - s.b[i] * s.b[i]; if d2 < 0.0 { 0.0 } else { d2 } } else { s.a[i] }
                 let u = d[i] / (v.sqrt() + e)
                 if momentum > 0.0 { s.c[i] = mu * s.c[i] + u; u = s.c[i] }
                 p[i] = p[i] - r * u
