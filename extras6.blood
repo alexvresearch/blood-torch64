@@ -304,13 +304,18 @@ priv fn tri_solve_slope(a: [f64], b: [f64], bd: [u64], x: [f64], dx: [f64], uppe
     let gw = wide_all(dx)
     let lambda = tri_solve_run(mt(aw, n, n), gw, n, cols, !upper)?
     let da = zeros64(n * n)
-    for i in 0..n { for j in 0..n {
-        if upper && i > j { continue }
-        if !upper && i < j { continue }
-        let s = 0.0
-        for c in 0..cols { s = s + lambda[i * cols + c] * xw[j * cols + c] }
-        da[i * n + j] = -s
-    } }
+    for i in 0..n {
+        let irow = i * n
+        let lrow = i * cols
+        let j0 = if upper { i } else { 0 }
+        let j1 = if upper { n } else { i + 1 }
+        for j in j0..j1 {
+            let xrow = j * cols
+            let s = 0.0
+            for c in 0..cols { s = s + lambda[lrow + c] * xw[xrow + c] }
+            da[irow + j] = -s
+        }
+    }
     (real_all(lambda), real_all(da))
 }
 
@@ -320,38 +325,59 @@ priv fn lu_solve_slope(lu: [f64], b: [f64], bd: [u64], pivots: [u64], dx: [f64])
     let packed = wide_all(lu)
     let bw = wide_all(b)
     let y = zeros64(n * cols)
-    for i in 0..n { for c in 0..cols {
-        let s = bw[pivots[i] * cols + c]
-        for j in 0..i { s = s - packed[i * n + j] * y[j * cols + c] }
-        y[i * cols + c] = s
-    } }
+    for i in 0..n {
+        let irow = i * n
+        let yrow = i * cols
+        let brow = pivots[i] * cols
+        for c in 0..cols {
+            let s = bw[brow + c]
+            for j in 0..i { s = s - packed[irow + j] * y[j * cols + c] }
+            y[yrow + c] = s
+        }
+    }
     let x = zeros64(n * cols)
     let row = n
     while row > 0 {
         row -= 1
+        let prow = row * n
+        let xrow = row * cols
+        let diag = packed[prow + row]
+        if diag == 0.0 { fail Error.BadArgument { name: "lu" } }
+        let inv_diag = 1.0 / diag
         for c in 0..cols {
-            let s = y[row * cols + c]
-            for j in row + 1..n { s = s - packed[row * n + j] * x[j * cols + c] }
-            if packed[row * n + row] == 0.0 { fail Error.BadArgument { name: "lu" } }
-            x[row * cols + c] = s / packed[row * n + row]
+            let s = y[xrow + c]
+            for j in row + 1..n { s = s - packed[prow + j] * x[j * cols + c] }
+            x[xrow + c] = s * inv_diag
         }
     }
     let upper = zeros64(n * n)
     let lower = zeros64(n * n)
-    for i in 0..n { for j in 0..n {
-        upper[i * n + j] = if i <= j { packed[i * n + j] } else { 0.0 }
-        lower[i * n + j] = if i == j { 1.0 } else if i > j { packed[i * n + j] } else { 0.0 }
-    } }
+    for i in 0..n {
+        let irow = i * n
+        for j in 0..n {
+            upper[irow + j] = if i <= j { packed[irow + j] } else { 0.0 }
+            lower[irow + j] = if i == j { 1.0 } else if i > j { packed[irow + j] } else { 0.0 }
+        }
+    }
     let lambda = tri_solve_run(mt(upper, n, n), wide_all(dx), n, cols, false)?
     let mu = tri_solve_run(mt(lower, n, n), lambda, n, cols, true)?
     let db = zeros64(b.len())
-    for i in 0..n { for c in 0..cols { db[pivots[i] * cols + c] = mu[i * cols + c] } }
+    for i in 0..n {
+        let brow = pivots[i] * cols
+        let mrow = i * cols
+        for c in 0..cols { db[brow + c] = mu[mrow + c] }
+    }
     let dlu = zeros64(n * n)
-    for i in 0..n { for j in 0..n {
-        let s = 0.0
-        if i > j { for c in 0..cols { s = s + mu[i * cols + c] * y[j * cols + c] } }
-        else { for c in 0..cols { s = s + lambda[i * cols + c] * x[j * cols + c] } }
-        dlu[i * n + j] = -s
-    } }
+    for i in 0..n {
+        let irow = i * n
+        let icrow = i * cols
+        for j in 0..n {
+            let jcrow = j * cols
+            let s = 0.0
+            if i > j { for c in 0..cols { s = s + mu[icrow + c] * y[jcrow + c] } }
+            else { for c in 0..cols { s = s + lambda[icrow + c] * x[jcrow + c] } }
+            dlu[irow + j] = -s
+        }
+    }
     (real_all(db), real_all(dlu))
 }
