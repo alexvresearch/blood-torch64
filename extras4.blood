@@ -50,8 +50,9 @@ pub fn Graph.adjoint(mut g: Graph, x: Tensor) -> Tensor fails { Error } { g.t(x)
 /// Phase of a real number: 0 when it is not negative, `pi` when it is.
 pub fn Graph.angle(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
     let d = dims_of(g, x)?
-    let out: Vec<f64> = []
-    for v in g.values(x)? { out.push(if v < 0.0 { PI } else { 0.0 }) }
+    let vals = g.values(x)?
+    let out: Vec<f64> = Vec.with_capacity<f64>(vals.len())
+    for v in vals { out.push(if v < 0.0 { PI } else { 0.0 }) }
     g.tensor(out, d)?
 }
 pub fn Graph.numpy(g: Graph, x: Tensor) -> arr.Array<f64> fails { Error, arr.Error } { g.to_array(x)? }
@@ -83,8 +84,9 @@ pub fn Graph.q_per_channel_axis(g: Graph, x: Tensor) -> i64 fails { Error } { le
 
 priv fn truncated(mut g: Graph, x: Tensor, lo: f64, hi: f64) -> Tensor fails { Error } {
     let d = dims_of(g, x)?
-    let out: Vec<f64> = []
-    for v in g.values(x)? {
+    let vals = g.values(x)?
+    let out: Vec<f64> = Vec.with_capacity<f64>(vals.len())
+    for v in vals {
         let t = wide(v).trunc()
         out.push(real(if t < lo { lo } else if t > hi { hi } else { t }))
     }
@@ -99,8 +101,9 @@ pub fn Graph.half(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
 }
 pub fn Graph.bfloat16(mut g: Graph, x: Tensor) -> Tensor fails { Error } {
     let d = dims_of(g, x)?
-    let out: Vec<f64> = []
-    for v in g.values(x)? {
+    let vals = g.values(x)?
+    let out: Vec<f64> = Vec.with_capacity<f64>(vals.len())
+    for v in vals {
         // f32 stays
         let bits = wide(v).to_f32().to_bits()
         let rounded = (bits + 0x8000) & 0xFFFF0000
