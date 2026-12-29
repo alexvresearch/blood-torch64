@@ -187,21 +187,27 @@ priv fn lu_replay(src: [f64], m: u64, n: u64) -> (Vec<f64>, Vec<u64>, Vec<bool>)
     let swaps: Vec<u64> = Vec.filled(k, 0)
     let used: Vec<bool> = Vec.filled(k, false)
     for j in 0..k {
+        let jrow = j * n
         let piv = j
-        let best = a[j * n + j].abs()
+        let best = a[jrow + j].abs()
         for i in j + 1..m {
             let v = a[i * n + j].abs()
             if v > best { best = v; piv = i }
         }
         swaps[j] = piv
-        if piv != j { for c in 0..n { let tmp = a[j * n + c]; a[j * n + c] = a[piv * n + c]; a[piv * n + c] = tmp } }
-        let diag = a[j * n + j]
+        if piv != j {
+            let prow = piv * n
+            for c in 0..n { let tmp = a[jrow + c]; a[jrow + c] = a[prow + c]; a[prow + c] = tmp }
+        }
+        let diag = a[jrow + j]
         if diag == 0.0 { continue }
         used[j] = true
+        let inv_diag = 1.0 / diag
         for i in j + 1..m {
-            let mult = a[i * n + j] / diag
-            a[i * n + j] = mult
-            for c in j + 1..n { a[i * n + c] = a[i * n + c] - mult * a[j * n + c] }
+            let irow = i * n
+            let mult = a[irow + j] * inv_diag
+            a[irow + j] = mult
+            for c in j + 1..n { a[irow + c] = a[irow + c] - mult * a[jrow + c] }
         }
     }
     (move a, move swaps, move used)
@@ -217,32 +223,38 @@ priv fn lu_slope(src: [f64], dims: [u64], dlu: [f64]) -> Vec<f64> fails { Error 
     let j = k
     while j > 0 {
         j -= 1
+        let jrow = j * n
         if used[j] {
-            let diag = work[j * n + j]
+            let diag = work[jrow + j]
             if diag == 0.0 { fail Error.BadArgument { name: "lu" } }
+            let inv_diag = 1.0 / diag
             let i = m
             while i > j + 1 {
                 i -= 1
+                let irow = i * n
                 let c = n
                 while c > j + 1 {
                     c -= 1
-                    let gijc = grad[i * n + c]
-                    grad[i * n + j] = grad[i * n + j] - gijc * work[j * n + c]
-                    grad[j * n + c] = grad[j * n + c] - gijc * work[i * n + j]
-                    work[i * n + c] = work[i * n + c] + work[i * n + j] * work[j * n + c]
+                    let gijc = grad[irow + c]
+                    let wij = work[irow + j]
+                    let wjc = work[jrow + c]
+                    grad[irow + j] = grad[irow + j] - gijc * wjc
+                    grad[jrow + c] = grad[jrow + c] - gijc * wij
+                    work[irow + c] = work[irow + c] + wij * wjc
                 }
-                let lij = work[i * n + j]
-                let g = grad[i * n + j]
-                grad[i * n + j] = g / diag
-                grad[j * n + j] = grad[j * n + j] - g * lij / diag
-                work[i * n + j] = lij * diag
+                let lij = work[irow + j]
+                let g = grad[irow + j] * inv_diag
+                grad[irow + j] = g
+                grad[jrow + j] = grad[jrow + j] - g * lij
+                work[irow + j] = lij * diag
             }
         }
         let piv = swaps[j]
         if piv != j {
+            let prow = piv * n
             for c in 0..n {
-                let tw = work[j * n + c]; work[j * n + c] = work[piv * n + c]; work[piv * n + c] = tw
-                let tg = grad[j * n + c]; grad[j * n + c] = grad[piv * n + c]; grad[piv * n + c] = tg
+                let tw = work[jrow + c]; work[jrow + c] = work[prow + c]; work[prow + c] = tw
+                let tg = grad[jrow + c]; grad[jrow + c] = grad[prow + c]; grad[prow + c] = tg
             }
         }
     }
@@ -256,17 +268,21 @@ priv fn tri_solve_run(a: [f64], b: [f64], n: u64, cols: u64, upper: bool) -> Vec
             let i = n
             while i > 0 {
                 i -= 1
+                let arow = i * n
                 let s = b[i * cols + col]
-                for j in i + 1..n { s = s - a[i * n + j] * out[j * cols + col] }
-                if a[i * n + i] == 0.0 { fail Error.BadArgument { name: "a" } }
-                out[i * cols + col] = s / a[i * n + i]
+                for j in i + 1..n { s = s - a[arow + j] * out[j * cols + col] }
+                let diag = a[arow + i]
+                if diag == 0.0 { fail Error.BadArgument { name: "a" } }
+                out[i * cols + col] = s / diag
             }
         } else {
             for i in 0..n {
+                let arow = i * n
                 let s = b[i * cols + col]
-                for j in 0..i { s = s - a[i * n + j] * out[j * cols + col] }
-                if a[i * n + i] == 0.0 { fail Error.BadArgument { name: "a" } }
-                out[i * cols + col] = s / a[i * n + i]
+                for j in 0..i { s = s - a[arow + j] * out[j * cols + col] }
+                let diag = a[arow + i]
+                if diag == 0.0 { fail Error.BadArgument { name: "a" } }
+                out[i * cols + col] = s / diag
             }
         }
     }
