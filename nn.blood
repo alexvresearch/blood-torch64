@@ -35,13 +35,20 @@ pub fn Graph.draw(mut g: Graph, how: Init, d: [u64]) -> Vec<f64> fails { Error }
             if lo >= hi || std <= 0.0 || mean + 8.0 * std < lo || mean - 8.0 * std > hi { fail Error.BadArgument { name: "lo" } }
             while out.len() < n { let x = mean + std * normal(mut g.rng); if x >= lo && x <= hi { out.push(real(x)) } }
         }
-        .Eye => { if d.len() != 2 { fail Error.BadArgument { name: "shape" } }; for i in 0..n { out.push(if i / d[1] == i % d[1] { 1.0 } else { 0.0 }) } }
+        .Eye => {
+            if d.len() != 2 { fail Error.BadArgument { name: "shape" } }
+            for _ in 0..n { out.push(0.0) }
+            let k = std.num.min(d[0], d[1])
+            for r in 0..k { out[r * d[1] + r] = 1.0 }
+        }
         .Dirac => {
             if d.len() < 3 { fail Error.BadArgument { name: "shape" } }
             let field = count(d[2..d.len()])
             let middle: u64 = 0
             for k in 2..d.len() { middle = middle * d[k] + d[k] / 2 }
-            for i in 0..n { out.push(if i % field == middle && i / field / d[1] == (i / field) % d[1] { 1.0 } else { 0.0 }) }
+            for _ in 0..n { out.push(0.0) }
+            let k = std.num.min(d[0], d[1])
+            for c in 0..k { out[(c * d[1] + c) * field + middle] = 1.0 }
         }
         .XavierUniform { gain } => { let (a, b) = fans(d)?; let r = gain * (6.0 / (a + b).to_f64()).sqrt(); return g.draw(.Uniform { lo: -r, hi: r }, d)? }
         .XavierNormal { gain } => { let (a, b) = fans(d)?; return g.draw(.Normal { mean: 0.0, std: gain * (2.0 / (a + b).to_f64()).sqrt() }, d)? }
@@ -55,15 +62,16 @@ pub fn Graph.draw(mut g: Graph, how: Init, d: [u64]) -> Vec<f64> fails { Error }
             let k = std.num.min(rows, cols)
             let len = std.num.max(rows, cols)
             // Gram-Schmidt, twice over for accuracy.
-            let q: Vec<Vec<f64>> = []
+            let q: Vec<Vec<f64>> = Vec.with_capacity<Vec<f64>>(k)
             while q.len() < k {
-                let v: Vec<f64> = []
+                let v: Vec<f64> = Vec.with_capacity<f64>(len)
                 for _ in 0..len { v.push(normal(mut g.rng)) }
                 for _ in 0u64..2 { for u in q { let s = 0.0; for i in 0..len { s = s + u[i] * v[i] }; for i in 0..len { v[i] = v[i] - s * u[i] } } }
                 let s = 0.0
                 for x in v { s = s + x * x }
                 if s < 1e-12 { continue }
-                q.push([x / s.sqrt() for x in v])
+                let inv_norm = 1.0 / s.sqrt()
+                q.push([x * inv_norm for x in v])
             }
             for i in 0..rows { for j in 0..cols { out.push(real(gain * (if flat { q[i][j] } else { q[j][i] }))) } }
         }
