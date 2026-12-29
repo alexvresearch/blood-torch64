@@ -69,16 +69,25 @@ pub fn Graph.fractional_max_pool2d(mut g: Graph, x: Tensor, kernel: [u64], outpu
     let v = g.values(x)?
     for b in 0..n { for ch in 0..c {
         let base = (b * c + ch) * plane
-        for i in 0..oh { for j in 0..ow {
-            let top: f64 = -std.f64.INFINITY
-            let place: u64 = 0
-            let found = false
-            for a in 0..kh { for t in 0..kw {
-                let q = base + (rows[i] + a) * w + cols[j] + t
-                if !found || v[q] > top || (v[q] != v[q] && top == top) { top = v[q]; place = q; found = true }
-            } }
-            places[(b * c + ch) * out_plane + i * ow + j] = place
-        } }
+        let base_out = (b * c + ch) * out_plane
+        for i in 0..oh {
+            let ri = rows[i]
+            let orow = base_out + i * ow
+            for j in 0..ow {
+                let cj = cols[j]
+                let top: f64 = -std.f64.INFINITY
+                let place: u64 = 0
+                let found = false
+                for a in 0..kh {
+                    let qr = base + (ri + a) * w + cj
+                    for t in 0..kw {
+                        let q = qr + t
+                        if !found || v[q] > top || (v[q] != v[q] && top == top) { top = v[q]; place = q; found = true }
+                    }
+                }
+                places[orow + j] = place
+            }
+        }
     } }
     let to: Vec<u64> = if batched { [n, c, oh, ow] } else { [c, oh, ow] }
     pick(mut g, x, move places, move to)?
@@ -109,16 +118,32 @@ pub fn Graph.fractional_max_pool3d(mut g: Graph, x: Tensor, kernel: [u64], outpu
     let v = g.values(x)?
     for b in 0..n { for ch in 0..c {
         let base = (b * c + ch) * plane
-        for z in 0..od { for i in 0..oh { for j in 0..ow {
-            let top: f64 = -std.f64.INFINITY
-            let place: u64 = 0
-            let found = false
-            for a in 0..kd { for p in 0..kh { for t in 0..kw {
-                let q = base + ((zs[z] + a) * h + rows[i] + p) * w + cols[j] + t
-                if !found || v[q] > top || (v[q] != v[q] && top == top) { top = v[q]; place = q; found = true }
-            } } }
-            places[(b * c + ch) * out_plane + (z * oh + i) * ow + j] = place
-        } } }
+        let base_out = (b * c + ch) * out_plane
+        for z in 0..od {
+            let zi = zs[z]
+            let oz = base_out + z * oh * ow
+            for i in 0..oh {
+                let ri = rows[i]
+                let orow = oz + i * ow
+                for j in 0..ow {
+                    let cj = cols[j]
+                    let top: f64 = -std.f64.INFINITY
+                    let place: u64 = 0
+                    let found = false
+                    for a in 0..kd {
+                        let qz = (zi + a) * h
+                        for p in 0..kh {
+                            let qr = base + (qz + ri + p) * w + cj
+                            for t in 0..kw {
+                                let q = qr + t
+                                if !found || v[q] > top || (v[q] != v[q] && top == top) { top = v[q]; place = q; found = true }
+                            }
+                        }
+                    }
+                    places[orow + j] = place
+                }
+            }
+        }
     } }
     let to: Vec<u64> = if batched { [n, c, od, oh, ow] } else { [c, od, oh, ow] }
     pick(mut g, x, move places, move to)?
